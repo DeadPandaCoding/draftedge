@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-const BASE_URL = "https://draftedge.vercel.app";
+export const BASE_URL = "https://draftedge.vercel.app";
 
 export function toolMetadata(title: string, description: string, path: string): Metadata {
   const fullTitle = `${title} | DraftEdge`;

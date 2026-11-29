@@ -1,3 +1,4 @@
+import { BASE_URL } from "@/lib/seo";
 import type { MetadataRoute } from "next";
 
 export default function robots(): MetadataRoute.Robots {
@@ -5,8 +6,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/api/", "/signin", "/home", "/draft", "/onboarding"],
+      disallow: ["/api/", "/auth/", "/reset-password", "/analytics", "/metrics", "/research", "/polls", "/demo", "/signin", "/home", "/draft", "/onboarding"],
     },
-    sitemap: "https://draftedge.vercel.app/sitemap.xml",
+    sitemap: `${BASE_URL}/sitemap.xml`,
   };
 }

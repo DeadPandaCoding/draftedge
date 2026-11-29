@@ -1,3 +1,4 @@
+import { BASE_URL } from "@/lib/seo";
 import type { Metadata } from "next";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { AuthProvider } from "@/lib/auth";
@@ -22,28 +23,13 @@ const jetbrainsMono = JetBrains_Mono({
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://draftedge.vercel.app"),
+  metadataBase: new URL(BASE_URL),
   title: {
     default: "DraftEdge — Redraft Fantasy Football Draft & Trade Assistant",
     template: "%s | DraftEdge",
   },
   description:
     "Free redraft fantasy football player rankings, trade analysis, custom cheat sheets, mock drafts, and start/sit tools.",
-  alternates: { canonical: "/" },
-  openGraph: {
-    type: "website",
-    url: "/",
-    siteName: "DraftEdge",
-    title: "DraftEdge — Redraft Fantasy Football Draft & Trade Assistant",
-    description:
-      "Free redraft fantasy football player rankings, trade analysis, custom cheat sheets, mock drafts, and start/sit tools.",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "DraftEdge — Redraft Fantasy Football Draft & Trade Assistant",
-    description:
-      "Free redraft fantasy football player rankings, trade analysis, custom cheat sheets, mock drafts, and start/sit tools.",
-  },
   verification: {
     google: "lWRtvvTII8sDTausv0Q-4m5C3JIlXbf85MnLMBHeGI0",
   },
