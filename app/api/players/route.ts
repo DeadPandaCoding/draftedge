@@ -1,9 +1,10 @@
+import { api, ApiFailure, checkQuery, syncQuota } from "@/lib/api-security";
 import { indexPlayersById } from "@/lib/player-display";
 import { NextRequest, NextResponse } from "next/server";
 import type { InjuryStatus, Player, Position, PlayersResponse, ScoringFormat, UsageMetrics } from "@/lib/types";
 import { POSITIONS } from "@/lib/types";
 import { buildSeedPlayers, byeForTeam, normalizeName } from "@/lib/seed-data";
-import { fetchNflverseUsage } from "@/lib/nflverse";
+import { fetchNflverseUsage, fetchTeamSchedules } from "@/lib/nflverse";
 import { SLEEPER_BASE, fetchSleeperProjectionRange, fetchSleeperSeasonTotals, fetchSleeperState } from "@/lib/live-data";
 import { fetchFantasyProsProjections } from "@/lib/fantasypros";
 import { fetchWeeklyRankings, type WeeklyRankings } from "@/lib/fantasypros-weekly-rankings";
@@ -15,7 +16,7 @@ export const runtime = "nodejs";
 const REVALIDATE_SECONDS = 3600; // refresh upstream data hourly
 const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000;
 // v7: canonical, scoring-independent player IDs (see lib/seed-data.ts).
-const SNAPSHOT_SCHEMA_VERSION = 7;
+const SNAPSHOT_SCHEMA_VERSION = 8;
 
 /** Max number of live-only players (not in seed) to append per position. */
 const LIVE_CAPS: Record<Position, number> = {
@@ -36,6 +37,7 @@ interface LivePlayer {
   gsisId: string;
   injuryStatus: InjuryStatus | null;
   injuryBodyPart: string | null;
+  outForSeason: boolean;
 }
 
 /** Subset of the Sleeper player object we actually consume. */
@@ -79,7 +81,7 @@ async function fetchLivePlayers(): Promise<LivePlayer[]> {
   for (let i = 0; i < results.length; i++) {
     const result = results[i];
     if (result.status === "rejected") {
-      console.warn(`[players] Sleeper ${POSITIONS[i]} fetch failed:`, result.reason);
+      console.warn({ event: "player_fetch_failed", position: POSITIONS[i] });
       continue;
     }
     const { pos, data } = result.value;
@@ -100,6 +102,7 @@ async function fetchLivePlayers(): Promise<LivePlayer[]> {
         gsisId: p.gsis_id ?? "",
         injuryStatus: normalizeInjuryStatus(p.injury_status || (status.toLowerCase().includes("suspend") ? "SUS" : null)),
         injuryBodyPart: p.injury_body_part ?? null,
+        outForSeason: /out for (?:the )?season|season[- ]ending/i.test([status, p.injury_status].join(" ")),
       });
     }
   }
@@ -143,6 +146,7 @@ function mergeWithSeed(
       match.sleeperId = l.id;
       match.injuryStatus = l.injuryStatus;
       match.injuryBodyPart = l.injuryBodyPart;
+      match.outForSeason = l.outForSeason;
       if (l.gsisId) match.usage = usage.get(l.gsisId);
       const wp0 = weekProj.get(l.id);
       if (wp0 != null) match.weekProjection = wp0;
@@ -174,6 +178,7 @@ function mergeWithSeed(
         byName.sleeperId = l.id;
         byName.injuryStatus = l.injuryStatus;
         byName.injuryBodyPart = l.injuryBodyPart;
+        byName.outForSeason = l.outForSeason;
         if (l.gsisId) byName.usage = usage.get(l.gsisId);
         const wp1 = weekProj.get(l.id);
         if (wp1 != null) byName.weekProjection = wp1;
@@ -201,6 +206,7 @@ function mergeWithSeed(
         source: "live",
         injuryStatus: l.injuryStatus,
         injuryBodyPart: l.injuryBodyPart,
+        outForSeason: l.outForSeason,
         usage: l.gsisId ? usage.get(l.gsisId) : undefined,
         weekProjection: weekProj.get(l.id),
         rosProjection: rosProj.get(l.id),
@@ -371,7 +377,7 @@ async function readLatestSnapshot(scoring: ScoringFormat): Promise<PlayersRespon
     .maybeSingle();
 
   if (error) {
-    console.warn("[players] Supabase snapshot read failed:", error.message);
+    console.warn({ event: "snapshot_read_failed", scoring });
     return null;
   }
 
@@ -381,8 +387,9 @@ async function readLatestSnapshot(scoring: ScoringFormat): Promise<PlayersRespon
 
   const generatedAt = Number(snapshot.generatedAt) || Date.parse(row.created_at);
   const age = Date.now() - generatedAt;
-  if (!Number.isFinite(generatedAt) || age < 0 || age > SNAPSHOT_MAX_AGE_MS) return null;
+  if (!Number.isFinite(generatedAt) || age < 0) return null;
 
+  if (age > SNAPSHOT_MAX_AGE_MS) console.warn({ event: "snapshot_stale", scoring, ageHours: Math.floor(age / 3600000) });
   return {
     players: snapshot.players,
     source: snapshot.source === "seed" ? "seed" : "live",
@@ -393,7 +400,12 @@ async function readLatestSnapshot(scoring: ScoringFormat): Promise<PlayersRespon
   };
 }
 
-export async function GET(req: NextRequest) {
+export function GET(req: NextRequest) {
+  return api("players", () => getPlayers(req));
+}
+
+async function getPlayers(req: NextRequest) {
+  checkQuery(req, { scoring: /^(ppr|half_ppr|standard)$/, refresh: /^[01]$/, teams: /^(?:[2-9]|[12][0-9]|3[0-2])$/ });
   const scoringParam = (req.nextUrl.searchParams.get("scoring") ?? "ppr") as ScoringFormat;
   const scoring: ScoringFormat =
     scoringParam === "half_ppr" || scoringParam === "standard" ? scoringParam : "ppr";
@@ -404,27 +416,29 @@ export async function GET(req: NextRequest) {
     refreshRequested &&
     (!cronSecret || req.headers.get("authorization") !== `Bearer ${cronSecret}`)
   ) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    throw new ApiFailure(401, "refresh_denied");
   }
 
   if (!refreshRequested) {
-    const snapshot = await readLatestSnapshot(scoring);
-    if (snapshot) {
-      return NextResponse.json(snapshot, {
-        headers: {
-          "Cache-Control": `public, s-maxage=${REVALIDATE_SECONDS}, stale-while-revalidate=${REVALIDATE_SECONDS}`,
-        },
-      });
-    }
+    const snapshot = await readLatestSnapshot(scoring).catch(() => {
+      console.warn({ event: "snapshot_read_failed", scoring });
+      return null;
+    });
+    return NextResponse.json(snapshot ?? {
+      players: buildSeedPlayers(scoring), source: "seed", schemaVersion: SNAPSHOT_SCHEMA_VERSION,
+      generatedAt: Date.now(), currentWeek: null,
+    }, { headers: { "Cache-Control": req.headers.has("authorization") || req.headers.has("cookie")
+      ? "private, no-store" : "public, s-maxage=" + (snapshot ? REVALIDATE_SECONDS : 60) + ", stale-while-revalidate=60" } });
   }
+  await syncQuota(req, scoring, "refresh");
 
   let live: LivePlayer[] = [];
   let source: "live" | "seed" = "seed";
   try {
     live = await fetchLivePlayers();
     source = "live";
-  } catch (err) {
-    console.warn("[players] Sleeper fetch failed, using seed data only:", err);
+  } catch {
+    console.warn({ event: "provider_failed", operation: "Sleeper fetch failed, using seed data only" });
   }
 
   // Enrichment from free sources (nflverse usage + Sleeper weekly projections).
@@ -440,8 +454,8 @@ export async function GET(req: NextRequest) {
   let state: Awaited<ReturnType<typeof fetchSleeperState>> | undefined;
   try {
     state = await fetchSleeperState();
-  } catch (err) {
-    console.warn("[players] Sleeper state fetch failed:", err);
+  } catch {
+    console.warn({ event: "provider_failed", operation: "Sleeper state fetch failed" });
   }
 
   const season = Number(state?.season) || new Date().getFullYear();
@@ -452,8 +466,8 @@ export async function GET(req: NextRequest) {
     try {
       const usageData = await fetchNflverseUsage(usageSeason);
       for (const [k, v] of usageData) usage.set(k, v);
-    } catch (err) {
-      console.warn("[players] nflverse usage fetch failed:", err);
+    } catch {
+      console.warn({ event: "provider_failed", operation: "nflverse usage fetch failed" });
     }
   }
 
@@ -465,8 +479,8 @@ export async function GET(req: NextRequest) {
       if (projections.unavailableWeeks.length > 0) {
         console.warn("[players] Sleeper ROS projections unavailable for weeks:", projections.unavailableWeeks);
       }
-    } catch (err) {
-      console.warn("[players] Sleeper weekly projections failed:", err);
+    } catch {
+      console.warn({ event: "provider_failed", operation: "Sleeper weekly projections failed" });
     }
 
     try {
@@ -481,24 +495,24 @@ export async function GET(req: NextRequest) {
       if (actualAndSeason.unavailableStatsWeeks.length > 0) {
         console.warn("[players] Full-season totals unavailable for completed weeks:", actualAndSeason.unavailableStatsWeeks);
       }
-    } catch (err) {
-      console.warn("[players] Sleeper actual stats failed:", err);
+    } catch {
+      console.warn({ event: "provider_failed", operation: "Sleeper actual stats failed" });
     }
 
     try {
       const rankings = await fetchWeeklyRankings();
       fpWeeklyRanks = rankings.byName;
       weeklyRankingsUpdated = rankings.byName.size > 0 ? rankings.updatedAt : undefined;
-    } catch (err) {
-      console.warn("[players] weekly consensus rankings failed:", err);
+    } catch {
+      console.warn({ event: "provider_failed", operation: "weekly consensus rankings failed" });
     }
   }
 
   try {
     const projections = await fetchFantasyProsProjections(season, scoring);
     for (const [k, v] of projections) fpProj.set(k, v);
-  } catch (err) {
-    console.warn("[players] FantasyPros season projections failed:", err);
+  } catch {
+    console.warn({ event: "provider_failed", operation: "FantasyPros season projections failed" });
   }
 
   // FantasyFootballCalculator ADP: live draft data from thousands of mocks.
@@ -508,11 +522,19 @@ export async function GET(req: NextRequest) {
     const ffcScoring = scoring === "half_ppr" ? "half" : scoring;
     const ffc = await fetchFFCAdp(ffcScoring, teamCount, season);
     ffcPlayers = ffc.players;
-  } catch (err) {
-    console.warn("[players] FFC ADP fetch failed:", err);
+  } catch {
+    console.warn({ event: "provider_failed", operation: "FFC ADP fetch failed" });
   }
 
   const players = mergeWithSeed(live, scoring, usage, weekProj, rosProj, actualPoints, seasonProj, fpProj, fpWeeklyRanks, ffcPlayers);
+  if (state?.season_type === "regular") {
+    try {
+      const schedules = await fetchTeamSchedules(season, state.week);
+      for (const p of players) Object.assign(p, schedules.get(p.team === "LA" ? "LAR" : p.team));
+    } catch {
+      console.warn({ event: "provider_failed", operation: "NFL schedule unavailable" });
+    }
+  }
   const body: PlayersResponse = {
     players,
     source,

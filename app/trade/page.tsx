@@ -22,7 +22,7 @@ import type {
   Player,
   RosterTemplate,
 } from "@/lib/types";
-import { buildMatchupContext, MATCHUP_DATA_UNAVAILABLE } from "@/lib/matchup-context";
+import { buildMatchupContext } from "@/lib/matchup-context";
 import { buildTradeValues, gradeTrade, packageTradeValue } from "@/lib/trade-value";
 import {
   fetchFantasyCalc,
@@ -440,7 +440,9 @@ export default function TradePage() {
                     <p className="text-zinc-400">Adjusted ROS points <span className="float-right font-mono tabular-nums text-zinc-100">{ros.toFixed(1)}</span></p>
                     {list.length > (label === "You receive" ? bPlayers.length : aPlayers.length) && <p className="text-zinc-400">Package adjustment <span className="float-right font-mono tabular-nums text-zinc-100">{(value - list.reduce((sum, p) => sum + valueOf(p.id), 0)).toFixed(1)}</span></p>}
                     <p className="text-zinc-400">Avg PPG <span className="float-right font-mono tabular-nums text-zinc-100">{ppg == null ? "—" : ppg.toFixed(1)}</span></p>
-                    <p className="text-zinc-400" title={MATCHUP_DATA_UNAVAILABLE}>ROS SOS <span className="float-right text-zinc-500">Unavailable</span></p>
+                    {list.filter(p => !["K", "DEF"].includes(p.position)).map(p => <p key={p.id} className="text-zinc-400">
+                      {p.name} · remaining schedule <span className="float-right">{p.scheduleMultiplier == null ? "Unavailable" : `${p.scheduleMultiplier.toFixed(2)}×`}</span>
+                    </p>)}
                     {list.flatMap((p) => (contexts.get(p.id)?.reasonTags ?? []).map((tag) => <span key={`${p.id}-${tag}`} className="mr-1 mt-1 inline-flex rounded border border-white/[0.08] px-1.5 py-0.5 text-[10px] text-zinc-300">{p.name}: {tag}</span>))}
                   </div>;
                 })}

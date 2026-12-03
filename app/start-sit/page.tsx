@@ -82,15 +82,9 @@ export default function StartSitPage() {
   }, [players, playersLoading]);
 
   const playersById = useMemo(() => indexPlayersById(players), [players]);
-  const contexts = useMemo(() => buildMatchupContext(players), [players]);
-  const values = useMemo(() => buildTradeValues(players.map((p) => {
-    const context = contexts.get(p.id);
-    const healthFactor = 1 - (context?.healthDiscount ?? 0);
-    const contextWithoutHealthDiscount = context && healthFactor > 0
-      ? context.adjustedRosPoints / healthFactor
-      : context?.adjustedRosPoints;
-    return { ...p, projection: contextWithoutHealthDiscount ?? p.rosProjection ?? p.projection };
-  }), league?.teamCount ?? 12), [players, league, contexts]);
+  const contexts = useMemo(() => buildMatchupContext(players, currentWeek), [players, currentWeek]);
+  const values = useMemo(() => buildTradeValues(players, league?.teamCount ?? 12, undefined, undefined, contexts),
+    [players, league, contexts]);
 
   const a = sideA ? playersById.get(sideA) : undefined;
   const b = sideB ? playersById.get(sideB) : undefined;

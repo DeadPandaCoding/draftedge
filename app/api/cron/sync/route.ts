@@ -1,5 +1,6 @@
+import { api, ApiFailure, checkQuery, privateJson } from "@/lib/api-security";
 import { SCORING_FORMATS } from "@/lib/types";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { GET as getPlayers } from "@/app/api/players/route";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
@@ -36,13 +37,10 @@ interface SyncResult {
   error?: string;
 }
 
-async function runSync(): Promise<NextResponse> {
+async function runSync(): Promise<Response> {
   const admin = getSupabaseAdmin();
   if (!admin) {
-    return NextResponse.json(
-      { error: "SUPABASE_SERVICE_ROLE_KEY not configured — sync disabled." },
-      { status: 503 }
-    );
+    throw new ApiFailure(503, "cron_unavailable");
   }
 
   const results: SyncResult[] = [];
@@ -85,32 +83,30 @@ async function runSync(): Promise<NextResponse> {
         playerCount: body.players?.length ?? 0,
         snapshotId: data?.id ?? undefined,
       });
-    } catch (err) {
+    } catch {
       results.push({
         scoring,
         playerCount: 0,
-        error: err instanceof Error ? err.message : String(err),
+        error: crypto.randomUUID(),
       });
     }
   }
 
-  return NextResponse.json({
+  if (results.some(result => result.error)) throw new ApiFailure(502, "snapshot_write_or_refresh");
+  return privateJson({
     ok: results.every((r) => !r.error),
     synced: results,
     timestamp: new Date().toISOString(),
   });
 }
 
-export async function GET(req: Request) {
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  return runSync();
+export function GET(req: Request) {
+  return api("cron_sync", async () => {
+    if (!isAuthorized(req)) throw new ApiFailure(401, "cron_denied");
+    checkQuery(req);
+    if (req.body) throw new ApiFailure(400, "unexpected_body");
+    return runSync();
+  });
 }
 
-export async function POST(req: Request) {
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  return runSync();
-}
+export const POST = GET;

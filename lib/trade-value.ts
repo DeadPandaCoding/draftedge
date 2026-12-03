@@ -1,19 +1,17 @@
 import type { Player, Position, RosterTemplate } from "./types";
 import { DEFAULT_ROSTER } from "./league";
-import type { PlayerMatchupContext } from "./matchup-context";
+import { buildMatchupContext, noRemainingProduction, type PlayerMatchupContext } from "./matchup-context";
 
 const tenth = (n: number) => Math.round(n * 10) / 10;
 const positions: Position[] = ["QB", "RB", "WR", "TE", "K", "DEF"];
-const adpValue = (pick: number) => 100 / (1 + (pick / 24) ** 1.25);
 
 export function buildTradeValues(
   players: Player[], teamCount = 12, marketValues?: ReadonlyMap<string, number>,
   roster: RosterTemplate = DEFAULT_ROSTER, contexts?: ReadonlyMap<string, PlayerMatchupContext>,
 ): Map<string, number> {
-  // Callers without matchup context supply a consistently scaled projection board.
+  const boardContexts = contexts ?? buildMatchupContext(players);
   const points = (p: Player) => {
-    const c = contexts?.get(p.id);
-    const value = c ? c.rosPoints * (1 + c.teammateUsageBoost) * (1 - c.backupQbDiscount) : p.projection;
+    const value = boardContexts.get(p.id)?.adjustedRosPoints ?? p.projection;
     return Number.isFinite(value) ? Math.max(0, value) : 0;
   };
   const slots: Record<Position, number> = {
@@ -43,8 +41,6 @@ export function buildTradeValues(
   const values = new Map<string, number>();
   for (const p of players) {
     const vorp = surplus.get(p.id) ?? 0;
-    const health = p.injuryStatus === "IR" || p.injuryStatus === "PUP" ? .6 :
-      p.injuryStatus === "D" || p.injuryStatus === "O" ? .92 : 1;
     let value: number;
     if (p.position === "K" || p.position === "DEF") {
       value = Math.min(5, vorp * .15);
@@ -52,11 +48,9 @@ export function buildTradeValues(
       const model = 100 * vorp / best;
       const market = marketValues?.get(p.id);
       const consensus = market && Number.isFinite(market) ? Math.max(0, Math.min(100, market)) : undefined;
-      const anchor = p.adp > 0 && Number.isFinite(p.adp) ? adpValue(p.adp) : consensus ?? model;
-      value = .9 * anchor + .1 * model;
-      if (consensus !== undefined) value = .9 * value + .1 * consensus;
+      value = consensus === undefined ? model : .9 * model + .1 * consensus;
     }
-    values.set(p.id, tenth(value * health));
+    values.set(p.id, noRemainingProduction(p) ? 0 : tenth(value));
   }
   return values;
 }

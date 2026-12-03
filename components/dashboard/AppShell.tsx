@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { LogoutIcon } from "@/components/icons";
@@ -17,7 +16,6 @@ export default function AppShell({
   className?: string;
   draftRoom?: boolean;
 }) {
-  const router = useRouter();
   const { signOut } = useAuth();
 
   return (
@@ -29,8 +27,7 @@ export default function AppShell({
           <button
             type="button"
             onClick={() => {
-              signOut();
-              router.push("/");
+              void signOut();
             }}
             aria-label="Log out"
             className="glass glass-hover flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-zinc-300 transition hover:text-white"

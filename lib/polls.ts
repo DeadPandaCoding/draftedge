@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth";
 import { getSupabaseBrowser, isSupabaseConfigured } from "./supabase/client";
 
@@ -20,7 +20,7 @@ export interface Poll {
   createdAt: number;
 }
 
-export interface PollVote {
+interface PollVote {
   pollId: string;
   userId: string;
   option: number;
@@ -78,24 +78,37 @@ async function fetchPolls(): Promise<Poll[]> {
   }
 }
 
-async function fetchVotes(): Promise<PollVote[]> {
-  if (isSupabaseConfigured()) {
-    const supabase = getSupabaseBrowser();
-    const { data, error } = await supabase.from("poll_votes").select("poll_id, user_id, option");
-    if (error) throw error;
-    const rows = (data ?? []) as { poll_id: string; user_id: string; option: number }[];
-    return rows.map((v) => ({
-      pollId: v.poll_id,
-      userId: v.user_id,
-      option: v.option,
-    }));
-  }
+function localVotes(): PollVote[] {
   try {
     const raw = localStorage.getItem(VOTES_KEY);
     return raw ? (JSON.parse(raw) as PollVote[]) : [];
   } catch {
     return [];
   }
+}
+
+interface VoteSummary {
+  poll_id: string;
+  option: number;
+  vote_count: number;
+  voted_by_me: boolean;
+}
+
+async function fetchSummary(userId: string): Promise<VoteSummary[]> {
+  if (isSupabaseConfigured()) {
+    const { data, error } = await getSupabaseBrowser().rpc("poll_vote_summary");
+    if (error) throw error;
+    return data ?? [];
+  }
+  const groups = new Map<string, VoteSummary>();
+  for (const vote of localVotes()) {
+    const key = vote.pollId + ":" + vote.option;
+    const group = groups.get(key) ?? { poll_id: vote.pollId, option: vote.option, vote_count: 0, voted_by_me: false };
+    group.vote_count++;
+    group.voted_by_me ||= vote.userId === userId;
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 async function createPoll(
@@ -130,14 +143,11 @@ async function createPoll(
 async function castVote(pollId: string, userId: string, option: number): Promise<void> {
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseBrowser();
-    const { error } = await supabase.from("poll_votes").upsert(
-      { poll_id: pollId, user_id: userId, option },
-      { onConflict: "poll_id,user_id" }
-    );
+    const { error } = await supabase.rpc("cast_poll_vote", { target_poll: pollId, selected_option: option, expected_voter: userId });
     if (error) throw error;
     return;
   }
-  const votes = await fetchVotes();
+  const votes = localVotes();
   const rest = votes.filter((v) => !(v.pollId === pollId && v.userId === userId));
   localStorage.setItem(VOTES_KEY, JSON.stringify([...rest, { pollId, userId, option }]));
 }
@@ -147,7 +157,8 @@ export function usePolls() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const [polls, setPolls] = useState<Poll[]>([]);
-  const [votes, setVotes] = useState<PollVote[]>([]);
+  const [summary, setSummary] = useState<{ owner: string; rows: VoteSummary[] } | null>(null);
+  const pendingWrite = useRef(Promise.resolve());
   const [loading, setLoading] = useState(true);
 
   // Load polls + votes once (Supabase or demo localStorage).
@@ -156,10 +167,10 @@ export function usePolls() {
     let cancelled = false;
     (async () => {
       try {
-        const [p, v] = await Promise.all([fetchPolls(), fetchVotes()]);
+        const [p, v] = await Promise.all([fetchPolls(), fetchSummary(userId)]);
         if (!cancelled) {
           setPolls(p);
-          setVotes(v);
+          setSummary({ owner: userId, rows: v });
         }
       } catch {
         // network/table error — leave whatever we have
@@ -184,16 +195,27 @@ export function usePolls() {
   const vote = useCallback(
     async (pollId: string, option: number) => {
       if (!userId) return;
-      // Optimistic update so the bar moves instantly.
-      setVotes((prev) => [
-        ...prev.filter((v) => !(v.pollId === pollId && v.userId === userId)),
-        { pollId, userId, option },
-      ]);
-      try {
-        await castVote(pollId, userId, option);
-      } catch {
-        const v = await fetchVotes(); // roll back to server truth on failure
-        setVotes(v);
+      setSummary(previous => {
+        if (previous?.owner !== userId) return previous;
+        const rows = previous.rows.map(row => {
+          if (row.poll_id !== pollId) return row;
+          const selected = row.option === option;
+          return { ...row, voted_by_me: selected, vote_count: row.vote_count + Number(selected) - Number(row.voted_by_me) };
+        });
+        if (!rows.some(row => row.poll_id === pollId && row.option === option)) {
+          rows.push({ poll_id: pollId, option, vote_count: 1, voted_by_me: true });
+        }
+        return { owner: userId, rows };
+      });
+      // Preserve click order even when successive requests would finish out of order.
+      const write = pendingWrite.current.then(() => castVote(pollId, userId, option));
+      const settled = write.catch(() => {});
+      pendingWrite.current = settled;
+      await settled;
+      if (pendingWrite.current !== settled) return;
+      const rows = await fetchSummary(userId);
+      if (pendingWrite.current === settled) {
+        setSummary(previous => previous?.owner === userId ? { owner: userId, rows } : previous);
       }
     },
     [userId]
@@ -201,16 +223,13 @@ export function usePolls() {
 
   const results: PollResult[] = polls.map((poll) => {
     const counts = poll.options.map(() => 0);
-    let total = 0;
-    for (const v of votes) {
-      if (v.pollId !== poll.id) continue;
-      if (v.option >= 0 && v.option < counts.length) {
-        counts[v.option] += 1;
-        total += 1;
-      }
+    let myOption: number | null = null;
+    for (const row of summary?.owner === userId ? summary?.rows ?? [] : []) {
+      if (row.poll_id !== poll.id || row.option < 0 || row.option >= counts.length) continue;
+      counts[row.option] = Number(row.vote_count);
+      if (row.voted_by_me) myOption = row.option;
     }
-    const mine = votes.find((v) => v.pollId === poll.id && v.userId === userId);
-    return { poll, counts, total, myOption: mine ? mine.option : null };
+    return { poll, counts, total: counts.reduce((a, b) => a + b, 0), myOption };
   });
 
   return { results, loading, addPoll, vote };

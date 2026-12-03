@@ -28,7 +28,11 @@ const BACKUP_QB_AFFECTED = new Set<Position>(["RB", "WR", "TE"]);
 const USAGE_BOOST_POSITIONS = new Set<Position>(["QB", "RB", "WR", "TE"]);
 
 function playerIsOut(player: Player): boolean {
-  return Boolean(player.injuryStatus && OUT_STATUSES.has(player.injuryStatus));
+  return Boolean(player.outForSeason || (player.injuryStatus && OUT_STATUSES.has(player.injuryStatus)));
+}
+
+export function noRemainingProduction(player: Player) {
+  return player.outForSeason || (playerIsOut(player) && player.rosProjection === 0);
 }
 
 /**
@@ -113,8 +117,8 @@ export function buildMatchupContext(
     if (qbDiscount) tags.push("↓ Backup QB starting: −12% efficiency");
 
     const factor = (1 - health) * (1 + usageBoost) * (1 - qbDiscount);
-    const gamesLeft = currentWeek && currentWeek >= 1 && currentWeek <= 18
-      ? Math.min(17, 19 - currentWeek - Number(player.bye >= currentWeek && player.bye <= 18)) : 17;
+    const gamesLeft = player.remainingGames ?? (currentWeek && currentWeek >= 1 && currentWeek <= 18
+      ? Math.min(17, 19 - currentWeek - Number(player.bye >= currentWeek && player.bye <= 18)) : 17);
     const rosPoints = player.rosProjection ?? player.projection * gamesLeft / 17;
     const hasWeekProjection = player.weekProjection != null && Number.isFinite(player.weekProjection);
     // Distinguish a real weekly projection from a season-average estimate, and
@@ -126,16 +130,22 @@ export function buildMatchupContext(
         : null;
     const weeklyPointsEstimated = !hasWeekProjection && weeklyPoints != null;
     const games = player.usage?.games ?? 0;
+    const ppg = player.actualPoints != null && games > 0 ? player.actualPoints / games : null;
+    const weight = ppg == null ? 0 : .7 * Math.min(1, games / 4);
+    const expected = rosPoints * (1 - weight) + (ppg ?? 0) * gamesLeft * weight;
+    const schedule = player.position === "DEF" || player.position === "K" ? 1 : player.scheduleMultiplier ?? 1;
+    if (noRemainingProduction(player)) tags.push("No remaining production expected");
+    if (schedule !== 1) tags.push(`Remaining opponents ${schedule > 1 ? "+" : ""}${Math.round((schedule - 1) * 100)}%`);
     contexts.set(player.id, {
       player,
-      ppg: player.actualPoints != null && games > 0 ? player.actualPoints / games : null,
+      ppg,
       rosPoints,
       weeklyPoints,
       weeklyPointsEstimated,
       healthDiscount: health,
       teammateUsageBoost: usageBoost,
       backupQbDiscount: qbDiscount,
-      adjustedRosPoints: Math.round(rosPoints * factor * 10) / 10,
+      adjustedRosPoints: noRemainingProduction(player) ? 0 : Math.round(expected * factor * schedule * 10) / 10,
       adjustedWeeklyPoints:
         weeklyPoints == null
           ? null

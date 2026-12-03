@@ -144,8 +144,7 @@ export default function DraftPage() {
   };
 
   const handleLogout = () => {
-    signOut();
-    router.replace("/");
+    void signOut();
   };
 
   // Trap keyboard focus in the mobile roster drawer until it closes.

@@ -46,6 +46,9 @@ export function proxy(request: NextRequest) {
   });
   response.headers.set("Content-Security-Policy", contentSecurityPolicyHeaderValue);
 
+  if (request.cookies.getAll().some(cookie => cookie.name.startsWith("sb-"))) {
+    response.headers.set("Cache-Control", "private, no-store");
+  }
   return response;
 }
 

@@ -13,6 +13,49 @@ import { cellNumber, csvToRecords, parseCsv } from "./csv-parse";
 const NFLVERSE_BASE = "https://github.com/nflverse/nflverse-data/releases/download";
 const REVALIDATE_SECONDS = 3600;
 
+/** Compare remaining opponents' points allowed per game with the league average.
+ * Two league-average games temper early-season samples. */
+export function teamSchedules(rows: Record<string, string>[], season: number, week: number) {
+  const allowed = new Map<string, number[]>();
+  const opponents = new Map<string, string[]>();
+  const teamCode = (team: string) => team === "LA" ? "LAR" : team;
+  let points = 0, observations = 0;
+  for (const r of rows) {
+    if (+r.season !== season || r.game_type !== "REG") continue;
+    for (const [team, opponent, score] of [
+      [teamCode(r.home_team), teamCode(r.away_team), r.away_score],
+      [teamCode(r.away_team), teamCode(r.home_team), r.home_score],
+    ]) {
+      if (!team || !opponent) continue;
+      if (+r.week >= week) {
+        opponents.set(team, [...(opponents.get(team) ?? []), opponent]);
+      } else if (score?.trim() && Number.isFinite(+score)) {
+        allowed.set(team, [...(allowed.get(team) ?? []), +score]);
+        points += +score;
+        observations++;
+      }
+    }
+  }
+  const mean = points / observations;
+  return new Map([...opponents].map(([team, foes]) => {
+    const ratios = foes.map(foe => {
+      const scores = allowed.get(foe) ?? [];
+      return (scores.reduce((sum, n) => sum + n, 2 * mean) / (2 + scores.length)) / mean;
+    });
+    const ratio = ratios.reduce((sum, n) => sum + n, 0) / foes.length;
+    return [team, { remainingGames: foes.length, scheduleMultiplier: Number.isFinite(ratio)
+      ? Math.max(.85, Math.min(1.15, ratio)) : undefined }] as const;
+  }));
+}
+
+export async function fetchTeamSchedules(season: number, week: number) {
+  const res = await fetch("https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv", {
+    next: { revalidate: REVALIDATE_SECONDS }, signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) throw new Error("NFL schedule unavailable");
+  return teamSchedules(csvToRecords(parseCsv(await res.text())), season, week);
+}
+
 function usageFromRecord(r: Record<string, string>, season: number): UsageMetrics | null {
   // nflverse player stats key on `player_id`, which holds the NFL gsis_id
   // ("00-0033280") — the same id Sleeper exposes as `gsis_id`.

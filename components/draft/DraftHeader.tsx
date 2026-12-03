@@ -193,8 +193,7 @@ export function DraftHeader({
                 danger
                 onClick={() => {
                   close();
-                  signOut();
-                  router.push("/");
+                  void signOut();
                 }}
               />
             </div>

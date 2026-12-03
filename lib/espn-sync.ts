@@ -1,3 +1,4 @@
+import { espnFields } from "./sync-input";
 import { scoringFromReceptionPoints } from "./league";
 import type { SyncedSleeperLeague, SyncedSleeperRoster } from "@/lib/sleeper-sync";
 
@@ -87,6 +88,10 @@ export async function syncEspnLeague(input: {
   swid?: string;
   teamId?: string;
 }): Promise<EspnSyncResult> {
+  for (const key of Object.keys(espnFields) as (keyof typeof espnFields)[]) {
+    const value = input[key];
+    if (value !== undefined && !espnFields[key].test(value)) throw new Error("Invalid ESPN input.");
+  }
   const leagueId = input.leagueId.trim();
   const season = input.season ?? "2026";
   if (!/^\d{1,12}$/.test(leagueId)) throw new Error("Enter a valid ESPN league ID.");
@@ -99,7 +104,7 @@ export async function syncEspnLeague(input: {
     headers.set("Cookie", `espn_s2=${input.espnS2}; SWID=${input.swid}`);
   }
   const url = `${ESPN_API}/${season}/segments/0/leagues/${encodeURIComponent(leagueId)}?view=mTeam&view=mRoster&view=mSettings&view=mDraftDetail`;
-  const response = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+  const response = await fetch(url, { headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15_000) });
   if (response.status === 401 || response.status === 403) throw new Error("ESPN denied access. Ask your league manager to open ESPN League Settings and enable Make League Viewable to Public, then reconnect. For a private league, enter current espn_s2 and SWID cookies.");
   if (response.status === 404) throw new Error("ESPN league was not found for that season.");
   if (!response.ok) throw new Error(`ESPN request failed (${response.status}).`);
@@ -127,7 +132,7 @@ export async function syncEspnLeague(input: {
     const starters = entries.filter((entry) => entry.lineupSlotId !== 20 && entry.lineupSlotId !== 21)
       .map((entry) => mapPlayerId(entry.playerPoolEntry?.player?.id ?? entry.playerId, playerMap, entry.playerPoolEntry?.player)).filter((id): id is string => Boolean(id));
     const label = team.name || [team.location, team.nickname].filter(Boolean).join(" ") || `Team ${team.id}`;
-    return { owner_id: team.owners?.[0] ?? String(team.id), team_name: label, avatar: null, starters, players, is_user: String(team.id) === selectedTeamId };
+    return { owner_id: String(team.id), team_name: label, avatar: null, starters, players, is_user: String(team.id) === selectedTeamId };
   });
   const draftedPlayerIds = (data.draftDetail?.picks ?? []).map((pick) => mapPlayerId(pick.playerId, playerMap)).filter((id): id is string => Boolean(id));
   return {

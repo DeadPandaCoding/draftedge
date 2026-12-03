@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth";
 import {
   AtSignIcon,
@@ -34,6 +35,8 @@ function AuthCard() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [recovery, setRecovery] = useState(false);
+  const [sent, setSent] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
   // Already authenticated → return to the originally requested tool, or the
@@ -44,6 +47,8 @@ function AuthCard() {
   }, [user, loading, router, nextPath]);
 
   const flipMode = () => {
+    setRecovery(false);
+    setSent(false);
     setMode((m) => (m === "signin" ? "signup" : "signin"));
     setError(null);
   };
@@ -52,6 +57,16 @@ function AuthCard() {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
+    if (recovery) {
+      try {
+        await getSupabaseBrowser().auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: window.location.origin + "/auth/callback?next=/reset-password",
+        });
+      } catch { /* Use the same confirmation for every address and provider outcome. */ }
+      setSent(true);
+      setSubmitting(false);
+      return;
+    }
     const result =
       mode === "signup"
         ? await signUp(name, email, password, nextPath)
@@ -119,10 +134,10 @@ function AuthCard() {
             {/* ── Right form panel ───────────────────────────────── */}
             <div className="flex flex-1 flex-col justify-center px-8 py-10 md:px-12 md:py-16">
               <h1 className="font-display text-3xl tracking-tight text-white">
-                {mode === "signin" ? "Sign in" : "Create account"}
+                {recovery ? "Forgot password?" : mode === "signin" ? "Sign in" : "Create account"}
               </h1>
               <p className="mt-1.5 text-sm text-zinc-400">
-                {mode === "signin"
+                {recovery ? "Enter your account email to request a reset link." : mode === "signin"
                   ? "Access your draft room and cheat sheet."
                   : "Set up your league and start drafting."}
               </p>
@@ -151,6 +166,8 @@ function AuthCard() {
                   />
                   <input
                     type="email"
+                    required={recovery}
+                    aria-label="Email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={mode === "signin" ? "Email" : "you@example.com"}
@@ -159,7 +176,7 @@ function AuthCard() {
                     autoComplete="email"
                   />
                 </div>
-                <div className="relative">
+                {!recovery && <div className="relative">
                   <LockIcon
                     size={15}
                     className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
@@ -182,7 +199,11 @@ function AuthCard() {
                   >
                     {showPassword ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
                   </button>
-                </div>
+                </div>}
+                {supabaseEnabled && mode === "signin" && <button type="button" className="text-sm text-[#10B981]" onClick={() => { setRecovery(!recovery); setPassword(""); setError(null); setSent(false); }}>
+                  {recovery ? "Back to sign in" : "Forgot password?"}
+                </button>}
+                {recovery && sent && <p role="status" className="text-sm text-zinc-300">If an account uses that email, check its inbox for a password reset link.</p>}
 
                 {error && (
                   <p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300">
@@ -195,7 +216,7 @@ function AuthCard() {
                   disabled={submitting}
                   className="w-full rounded-lg bg-emerald-500 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {submitting ? "One sec…" : mode === "signin" ? "Sign In" : "Create Account"}
+                  {submitting ? "One sec…" : recovery ? "Send reset link" : mode === "signin" ? "Sign In" : "Create Account"}
                 </button>
               </form>
 

@@ -1,3 +1,4 @@
+import { allowDemoAuth } from "@/lib/demo-auth";
 import { BASE_URL } from "@/lib/seo";
 import type { Metadata } from "next";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
@@ -42,7 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${spaceGrotesk.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-[#080E0C] text-zinc-100" suppressHydrationWarning>
-        <AuthProvider>
+        <AuthProvider demoAllowed={allowDemoAuth()}>
           <LeagueContextProvider>{children}</LeagueContextProvider>
         </AuthProvider>
         <CookieConsent />

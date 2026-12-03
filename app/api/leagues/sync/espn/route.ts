@@ -1,40 +1,19 @@
-import { NextResponse } from "next/server";
+import { api, ApiFailure, authenticated, privateJson, readBody, syncQuota } from "@/lib/api-security";
 import { syncEspnLeague } from "@/lib/espn-sync";
-import { getSupabaseServer } from "@/lib/supabase/server";
+import { espnFields } from "@/lib/sync-input";
 
-export async function POST(request: Request) {
-  const supabase = await getSupabaseServer();
-  if (!supabase) return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 });
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  let body: Record<string, unknown>;
-  try {
-    const parsed: unknown = await request.json();
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
-    body = parsed as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "Request body must be a JSON object." }, { status: 400 });
-  }
-  const leagueId = typeof body.leagueId === "string" ? body.leagueId.trim() : "";
-  if (!leagueId) return NextResponse.json({ error: "Enter an ESPN league ID." }, { status: 400 });
-
-  try {
-    const result = await syncEspnLeague({
-      leagueId,
-      season: typeof body.season === "string" ? body.season : undefined,
-      espnS2: typeof body.espnS2 === "string" ? body.espnS2.trim() : undefined,
-      swid: typeof body.swid === "string" ? body.swid.trim() : undefined,
-      teamId: typeof body.teamId === "string" ? body.teamId : undefined,
-    });
-    if (result.needsTeamSelection) return NextResponse.json({ teams: result.teams, needsTeamSelection: true });
-    const { data, error } = await supabase.from("user_leagues").upsert({ ...result.league, user_id: user.id }, {
-      onConflict: "user_id,platform,platform_league_id",
-    }).select("*").single();
-    if (error) return NextResponse.json({ error: `Could not save ESPN league. Apply migration 0007_espn_leagues.sql first. ${error.message}` }, { status: 500 });
-    return NextResponse.json({ league: data, teams: result.teams });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "ESPN sync failed.";
-    return NextResponse.json({ error: message }, { status: 502 });
-  }
+export function POST(request: Request) {
+  return api("espn_sync", async () => {
+    const { db, user } = await authenticated();
+    const { leagueId, teamId, season, espnS2, swid } = await readBody(request, espnFields, 8192);
+    if (!leagueId || Boolean(swid) !== Boolean(espnS2)) throw new ApiFailure(400, "invalid_account");
+    await syncQuota(request, user.id, "league");
+    const result = await syncEspnLeague({ leagueId, teamId, season, espnS2, swid })
+      .catch(() => { throw new ApiFailure(502, "espn_fetch"); });
+    if (result.needsTeamSelection) return privateJson({ teams: result.teams, needsTeamSelection: true });
+    const { data, error } = await db.from("user_leagues").upsert({ ...result.league, user_id: user.id },
+      { onConflict: "user_id,platform,platform_league_id" }).select("*").single();
+    if (error) throw new ApiFailure(500, "league_write");
+    return privateJson({ league: data, teams: result.teams });
+  });
 }

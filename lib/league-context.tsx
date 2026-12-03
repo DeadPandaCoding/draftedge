@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import type { ScoringFormat } from "@/lib/types";
 import type { Player } from "@/lib/types";
@@ -32,12 +32,16 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
   const [error, setError] = useState<string | null>(null);
   const [espnCredentials, setEspnCredentials] = useState<Record<string, { espnS2: string; swid: string }>>({});
 
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
   const setActiveLeagueId = useCallback((id: string) => {
     setActiveLeagueIdState(id);
     try { localStorage.setItem(ACTIVE_LEAGUE_KEY, id); } catch { /* storage is optional */ }
   }, []);
 
   const reload = useCallback(async () => {
+    if (!mounted.current) return;
     if (!user || !supabaseEnabled) {
       setLeagues([]);
       setEspnCredentials({});
@@ -49,6 +53,7 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
       const response = await fetch("/api/leagues", { cache: "no-store" });
       const payload = await response.json() as { leagues?: SyncedSleeperLeague[]; error?: string };
       if (!response.ok) throw new Error(payload.error ?? "Could not load synced leagues.");
+      if (!mounted.current) return;
       const next = payload.leagues ?? [];
       setLeagues(next);
       const storedId = (() => { try { return localStorage.getItem(ACTIVE_LEAGUE_KEY); } catch { return null; } })();
@@ -101,6 +106,7 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
       const result = await response.json() as { error?: string; teams?: Array<{ teamId: string; label: string }>; needsTeamSelection?: boolean; league?: { platform_league_id: string } };
       if (!response.ok) throw new Error(result.error ?? "ESPN sync failed.");
       if (result.needsTeamSelection) return { teams: result.teams, needsTeamSelection: true };
+      if (!mounted.current) return {};
       if (input.espnS2 && input.swid && result.league?.platform_league_id) {
         setEspnCredentials((current) => ({ ...current, [result.league!.platform_league_id]: { espnS2: input.espnS2!, swid: input.swid! } }));
       }
@@ -139,6 +145,14 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
     setLoading(true);
     setError(null);
     try {
+      const disconnected = leagues.find(league => league.id === id);
+      if (disconnected?.platform === "espn") {
+        setEspnCredentials(previous => {
+          const next = { ...previous };
+          delete next[disconnected.platform_league_id];
+          return next;
+        });
+      }
       const response = await fetch(`/api/leagues?id=${encodeURIComponent(id)}`, { method: "DELETE" });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error ?? "Could not disconnect league.");
@@ -148,7 +162,7 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
       setError(message);
       throw disconnectError;
     } finally { setLoading(false); }
-  }, [reload]);
+  }, [leagues, reload]);
 
   const activeLeague = leagues.find((league) => league.id === activeLeagueId) ?? leagues[0] ?? null;
   const value = useMemo(() => ({ leagues, activeLeague, activeLeagueId, loading, error, setActiveLeagueId, connectSleeper, connectEspn, syncNow, disconnectLeague, reload }),

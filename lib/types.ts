@@ -29,6 +29,9 @@ export interface Player {
   source: "seed" | "live"; // where the record came from
   injuryStatus?: InjuryStatus | null;
   injuryBodyPart?: string | null;
+  outForSeason?: boolean;
+  remainingGames?: number;
+  scheduleMultiplier?: number;
   /** Seasonal usage/efficiency from nflverse, when live data is available. */
   usage?: UsageMetrics;
   /** Current-week projection from Sleeper (empty until the regular season starts). */

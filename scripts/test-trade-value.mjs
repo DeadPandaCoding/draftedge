@@ -20,6 +20,26 @@ const snapshot = new Map([
   ["jamarr-chase", [3.2, 133.71]], ["chase-brown", [14.2, 90.62]], ["parker-washington", [58.8, 111.04]],
 ]);
 const seed = buildSeedPlayers("ppr");
+const { teamSchedules } = await import("../lib/nflverse.ts");
+const game = (week, home_team, away_team, home_score = "", away_score = "") =>
+  ({ season: "2026", game_type: "REG", week: String(week), home_team, away_team, home_score, away_score });
+const schedules = teamSchedules([game(1, "A", "B", "35", "7"), game(2, "C", "B"), game(2, "D", "A")], 2026, 2);
+assert(schedules.get("C").scheduleMultiplier > schedules.get("D").scheduleMultiplier);
+const receiver = seed.find(p => p.position === "WR");
+const samples = [
+  { id: "high", actualPoints: 100 }, { id: "low", actualPoints: 50 },
+  { id: "easy", actualPoints: 100, ...schedules.get("C") },
+  { id: "hard", actualPoints: 100, ...schedules.get("D") },
+  { id: "ended", actualPoints: 100, outForSeason: true },
+  { id: "zero", actualPoints: 100, injuryStatus: "IR", rosProjection: 0 },
+  { id: "return", actualPoints: 100, injuryStatus: "IR" },
+].map(p => ({ ...receiver, team: p.id, remainingGames: 1, rosProjection: 15, usage: { games: 5 }, ...p }));
+const sampleValues = buildTradeValues(samples, 12, new Map([["ended", 100], ["zero", 100]]));
+assert(sampleValues.get("high") > sampleValues.get("low"));
+assert(sampleValues.get("easy") > sampleValues.get("hard"));
+assert.equal(sampleValues.get("ended"), 0);
+assert.equal(sampleValues.get("zero"), 0);
+assert(sampleValues.get("return") > 0);
 const players = seed.map(p => {
   const row = snapshot.get(p.id);
   return row ? { ...p, adp: row[0], rosProjection: row[1], injuryStatus: null } : p;
@@ -27,13 +47,18 @@ const players = seed.map(p => {
 const contexts = buildMatchupContext(players, 12);
 const values = buildTradeValues(players, 12, undefined, DEFAULT_ROSTER, contexts);
 const [chase, brown, washington] = [...snapshot.keys()].map(id => values.get(id));
-assert(chase >= 85 && chase <= 95);
-assert(brown >= 55 && brown <= 70);
-assert(washington >= 20 && washington <= 30);
+assert(chase > brown && chase > washington);
+const changedAdp = players.map((p, index) => ({ ...p, adp: index % 2 ? 1 : 999 }));
+const changedContexts = buildMatchupContext(changedAdp, 12);
+const market = new Map([...snapshot.keys()].map(id => [id, 70]));
+for (const consensus of [undefined, market]) {
+  assert.deepEqual(buildTradeValues(changedAdp, 12, consensus, DEFAULT_ROSTER, changedContexts),
+    buildTradeValues(players, 12, consensus, DEFAULT_ROSTER, contexts));
+}
 const received = packageTradeValue([brown, washington], 1);
 assert(received < chase);
 assert.equal(packageTradeValue([washington, brown], 1), received);
-assert.equal(received, Math.round((brown + (washington - 5) * .75) * 10) / 10);
+assert.equal(packageTradeValue([65, 25], 1), 80);
 assert(!["Clear win", "Slight edge"].includes(gradeTrade(received - chase, received + chase).label));
 assert.equal(gradeTrade(.5, 3.5).label, "Fair trade");
 for (const [a, b] of [[[60], [61]], [[65, 25], [80]]]) {

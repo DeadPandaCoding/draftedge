@@ -1,3 +1,4 @@
+import { sleeperLeagueId, sleeperUsername } from "./sync-input";
 import { SLEEPER_BASE } from "./live-data";
 import { scoringFromReceptionPoints } from "./league";
 
@@ -109,7 +110,7 @@ async function mapLeague(
 /** Resolve a public Sleeper username and import its current-year leagues. */
 export async function syncSleeperLeagues(usernameInput: string, onlyLeagueId?: string): Promise<SyncedSleeperLeague[]> {
   const username = usernameInput.trim();
-  if (!username || username.length > 64) throw new Error("Enter a valid Sleeper username.");
+  if (!sleeperUsername.test(username) || (onlyLeagueId !== undefined && !sleeperLeagueId.test(onlyLeagueId))) throw new Error("Enter a valid Sleeper username.");
   const sleeperUser = await sleeperGet<SleeperUser>(`/user/${encodeURIComponent(username)}`);
   if (!sleeperUser?.user_id) throw new Error("Sleeper username was not found.");
 
@@ -139,6 +140,7 @@ export async function syncSleeperLeagues(usernameInput: string, onlyLeagueId?: s
     );
   }
 
+  if (leagues.length > 32) throw new Error("League import limit exceeded.");
   // Keep concurrent Sleeper traffic bounded for accounts with many leagues.
   const results: SyncedSleeperLeague[] = [];
   for (let index = 0; index < leagues.length; index += 3) {

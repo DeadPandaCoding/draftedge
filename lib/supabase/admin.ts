@@ -9,14 +9,24 @@ import { createClient } from "@supabase/supabase-js";
  *
  * Returns `null` when the env var is missing so callers can degrade gracefully.
  */
-let cached: ReturnType<typeof createClient> | null = null;
+type AdminSchema = {
+  public: {
+    Tables: Record<string, never>;
+    Views: Record<string, never>;
+    Functions: {
+      consume_sync_quota: { Args: { principal: string; ip_hash: string; kind: string }; Returns: undefined };
+    };
+  };
+};
+
+let cached: ReturnType<typeof createClient<AdminSchema>> | null = null;
 
 export function getSupabaseAdmin() {
   if (cached) return cached;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
-  cached = createClient(url, key, {
+  cached = createClient<AdminSchema>(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   return cached;

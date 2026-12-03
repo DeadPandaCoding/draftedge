@@ -34,7 +34,7 @@ export default function LeaguesPage() {
   return (
     <div className="flex min-h-dvh flex-col text-zinc-200">
       <SiteHeader variant="app" actions={
-        <button type="button" onClick={() => { signOut(); router.push("/"); }} aria-label="Log out" className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0D1412] px-3 py-2 text-sm font-semibold text-zinc-300 transition hover:text-white">
+        <button type="button" onClick={() => { void signOut(); }} aria-label="Log out" className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0D1412] px-3 py-2 text-sm font-semibold text-zinc-300 transition hover:text-white">
           <LogoutIcon size={14} /> Log Out
         </button>
       } />

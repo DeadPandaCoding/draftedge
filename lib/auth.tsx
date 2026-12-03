@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
 import { getSupabaseBrowser, isSupabaseConfigured } from "./supabase/client";
@@ -104,9 +105,22 @@ function authCallbackUrl(nextPath?: string): string {
   return `${window.location.origin}/auth/callback?next=${encodeURIComponent(safe)}`;
 }
 
+function clearAppStorage() {
+  for (const name of ["localStorage", "sessionStorage"] as const) {
+    try {
+      const storage = window[name];
+      for (let i = storage.length - 1; i >= 0; i--) {
+        const key = storage.key(i);
+        if (key?.startsWith("draftedge.")) storage.removeItem(key);
+      }
+    } catch { /* Storage may be disabled by browser policy. */ }
+  }
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ children, demoAllowed }: { children: React.ReactNode; demoAllowed: boolean }) {
+  const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -114,7 +128,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // ── Demo fallback: hydrate the session from localStorage. ──
     if (!isSupabaseConfigured()) {
       try {
-        const raw = localStorage.getItem(SESSION_KEY);
+        const raw = demoAllowed ? localStorage.getItem(SESSION_KEY) : null;
         if (raw) {
           const stored = JSON.parse(raw) as AuthUser;
           // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -130,26 +144,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // ── Supabase: resolve the session and subscribe to changes. ──
     const supabase = getSupabaseBrowser();
     let active = true;
-    supabase.auth.getSession().then(({ data }: { data: { session: Session | null } }) => {
-      if (!active) return;
-      if (data.session?.user) setUser(mapSupabaseUser(data.session.user));
-      setLoading(false);
-    });
+    let previousId: string | undefined;
     const { data: subscription } = supabase.auth.onAuthStateChange(
       (_event: AuthChangeEvent, session: Session | null) => {
         if (!active) return;
+        if (_event === "SIGNED_OUT" || (previousId && previousId !== session?.user.id)) clearAppStorage();
+        previousId = session?.user.id;
         setUser(session?.user ? mapSupabaseUser(session.user) : null);
         setLoading(false);
       }
     );
+    const onRestore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener("pageshow", onRestore);
     return () => {
+      window.removeEventListener("pageshow", onRestore);
       active = false;
       subscription.subscription.unsubscribe();
     };
-  }, []);
+  }, [demoAllowed]);
 
   const value = useMemo<AuthContextValue>(() => {
+    const finishLogout = () => {
+      clearAppStorage();
+      setUser(null);
+      router.replace("/");
+      router.refresh();
+    };
     // ── Demo fallback handlers (Supabase unconfigured). ──
+    if (!isSupabaseConfigured() && !demoAllowed) {
+      const unavailable = async () => ({ ok: false, error: "Sign-in is unavailable." });
+      return { user: null, loading: false, supabaseEnabled: false, signIn: unavailable,
+        signUp: unavailable, signInWithGoogle: unavailable, signOut: async () => {} };
+    }
     const persistDemoSession = (u: AuthUser | null) => {
       setUser(u);
       if (u) localStorage.setItem(SESSION_KEY, JSON.stringify(u));
@@ -221,7 +247,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return { ok: true };
         },
         async signOut() {
-          persistDemoSession(null);
+          finishLogout();
         },
       };
     }
@@ -267,12 +293,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return error ? { ok: false, error: error.message } : { ok: true };
       },
       async signOut() {
-        await supabase.auth.signOut();
+        try {
+          const { error } = await supabase.auth.signOut();
+          if (error) throw error;
+        } catch {
+          window.alert("Sign-out did not finish. Please try again.");
+          return;
+        }
+        finishLogout();
       },
     };
-  }, [user, loading]);
+  }, [user, loading, demoAllowed, router]);
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={value}><React.Fragment key={user?.id ?? "signed-out"}>{children}</React.Fragment></AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {
