@@ -1,3 +1,6 @@
+import { normalizeName } from "./seed-data";
+import type { Player } from "./types";
+
 /**
  * FantasyCalc API client — free, no-auth source for consensus trade values.
  *
@@ -14,13 +17,14 @@ interface FantasyCalcPlayer {
   name: string;
   position: string;
   team?: string;
-  age?: number;
+  sleeperId?: string;
+  espnId?: string;
   yoe?: number;
 }
 
 export interface FantasyCalcEntry {
   player: FantasyCalcPlayer;
-  value: number; // community trade value (raw, divide by 100 for display)
+  value: number; // Raw top-level API value.
   overallRank: number;
   positionRank: number;
   trend30Day: number; // 30-day value change (positive = rising)
@@ -82,29 +86,17 @@ export async function fetchFantasyCalc(
   );
   if (!res.ok) return []; // graceful degrade — never block the trade page
 
-  const raw: unknown[] = await res.json();
-  const entries: FantasyCalcEntry[] = raw.map((item) => {
-    const r = item as Record<string, unknown>;
-    const p = r.player as Record<string, unknown>;
-    return {
-      player: {
-        id: p.id as number,
-        name: p.name as string,
-        position: p.position as string,
-        team: (p.maybeTeam as string) ?? "",
-        age: p.maybeAge as number | undefined,
-        yoe: p.maybeYoe as number | undefined,
-      },
-      value: (r.value as number) ?? 0,
-      overallRank: (r.overallRank as number) ?? 0,
-      positionRank: (r.positionRank as number) ?? 0,
-      trend30Day: (r.trend30Day as number) ?? 0,
-      redraftValue: (r.redraftValue as number) ?? 0,
-      combinedValue: (r.combinedValue as number) ?? 0,
-      starter: (r.starter as boolean) ?? false,
-      tier: (r.maybeTier as number) ?? undefined,
-    };
-  });
+  const raw: unknown = await res.json();
+  const entries: FantasyCalcEntry[] = [];
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const player = item?.player;
+    if (!player || typeof player.name !== "string" || typeof player.position !== "string"
+      || !Number.isFinite(item.value) || item.value < 0) continue;
+    entries.push({
+      ...item,
+      player: { ...player, sleeperId: providerId(player.sleeperId), espnId: providerId(player.espnId) },
+    });
+  }
 
   cache.set(key, { data: entries, ts: Date.now() });
   return entries;
@@ -120,21 +112,30 @@ export function normalizeFCValue(raw: number, max: number): number {
   return Math.round((raw / max) * 100 * 10) / 10;
 }
 
-/**
- * Match a DraftEdge player to its FantasyCalc entry by name.
- * FantasyCalc uses slightly different names (e.g. "Ja'Marr Chase" vs
- * "Jamarre Chase"), so we normalize both sides.
- */
-export function matchFantasyCalc(
-  playerName: string,
-  fcEntries: FantasyCalcEntry[],
-): FantasyCalcEntry | undefined {
-  const norm = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "")
-      .replace(/jamarre/g, "jamarr"); // common FantasyCalc variant
+function providerId(id: unknown): string | undefined {
+  if (typeof id !== "string" && typeof id !== "number") return undefined;
+  return String(id).trim() || undefined;
+}
 
-  const target = norm(playerName);
-  return fcEntries.find((e) => norm(e.player.name) === target);
+export function fantasyCalcBoard(players: Player[], entries: FantasyCalcEntry[]) {
+  const maxGlobalValue = entries.reduce((max, item) => Math.max(max, item.value), 0);
+  const sleeper = new Map<string, FantasyCalcEntry>();
+  const espn = new Map<string, FantasyCalcEntry>();
+  const names = new Map<string, FantasyCalcEntry>();
+  const nameKey = (name: string, pos: string) => normalizeName(name) + "|" + pos.toUpperCase();
+  for (const item of entries) {
+    const p = item.player;
+    if (p.sleeperId) sleeper.set(p.sleeperId, item);
+    if (p.espnId) espn.set(p.espnId, item);
+    names.set(nameKey(p.name, p.position), item);
+  }
+  const fcValueMap = new Map<string, number>();
+  const fcEntryMap = new Map<string, FantasyCalcEntry>();
+  for (const p of players) {
+    const item = sleeper.get(p.sleeperId ?? "") ?? espn.get(p.espnId ?? "") ?? names.get(nameKey(p.name, p.position));
+    if (!item) continue;
+    fcEntryMap.set(p.id, item);
+    fcValueMap.set(p.id, normalizeFCValue(item.value, maxGlobalValue));
+  }
+  return { fcValueMap, fcEntryMap };
 }

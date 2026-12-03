@@ -26,8 +26,7 @@ import { buildMatchupContext } from "@/lib/matchup-context";
 import { buildTradeValues, gradeTrade, packageTradeValue } from "@/lib/trade-value";
 import {
   fetchFantasyCalc,
-  normalizeFCValue,
-  matchFantasyCalc,
+  fantasyCalcBoard,
   type FantasyCalcEntry,
 } from "@/lib/fantasycalc";
 import AppShell from "@/components/dashboard/AppShell";
@@ -171,34 +170,11 @@ export default function TradePage() {
       ppr: scoring === "ppr" ? 1 : scoring === "half_ppr" ? 0.5 : 0,
     })
       .then((d) => { if (!cancelled) setFcEntries(d); })
-      .catch(() => { /* graceful degrade */ });
+      .catch(() => { if (!cancelled) setFcEntries([]); });
     return () => { cancelled = true; };
   }, [teamCount, scoring, numQbs]);
 
-  const fcMax = useMemo(() => {
-    if (fcEntries.length === 0) return 1;
-    return Math.max(...fcEntries.map((e) => e.value));
-  }, [fcEntries]);
-
-  /** Map DraftEdge player id → FantasyCalc normalized value (0–100). */
-  const fcValueMap = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const p of players) {
-      const match = matchFantasyCalc(p.name, fcEntries);
-      if (match) m.set(p.id, normalizeFCValue(match.value, fcMax));
-    }
-    return m;
-  }, [players, fcEntries, fcMax]);
-
-  /** Map DraftEdge player id → FantasyCalc entry (for rank/trend display). */
-  const fcEntryMap = useMemo(() => {
-    const m = new Map<string, FantasyCalcEntry>();
-    for (const p of players) {
-      const match = matchFantasyCalc(p.name, fcEntries);
-      if (match) m.set(p.id, match);
-    }
-    return m;
-  }, [players, fcEntries]);
+  const { fcValueMap, fcEntryMap } = useMemo(() => fantasyCalcBoard(players, fcEntries), [players, fcEntries]);
 
   const playersById = useMemo(() => indexPlayersById(players), [players]);
   const contexts = useMemo(() => buildMatchupContext(players, currentWeek), [players, currentWeek]);
@@ -243,8 +219,12 @@ export default function TradePage() {
   const valueOf = (id: string) => values.get(id) ?? 0;
   const aValue = packageTradeValue(aPlayers.map(p => valueOf(p.id)), bPlayers.length);
   const bValue = packageTradeValue(bPlayers.map(p => valueOf(p.id)), aPlayers.length);
-  const aProj = aPlayers.reduce((s, p) => s + (contexts.get(p.id)?.adjustedRosPoints ?? p.projection), 0);
-  const bProj = bPlayers.reduce((s, p) => s + (contexts.get(p.id)?.adjustedRosPoints ?? p.projection), 0);
+  const remainingTotal = (side: Player[]) => side.reduce<number | null>((sum, player) => {
+    const points = contexts.get(player.id)?.remainingPoints;
+    return sum == null || points == null ? null : sum + points;
+  }, 0);
+  const aProj = remainingTotal(aPlayers);
+  const bProj = remainingTotal(bPlayers);
 
   // FantasyCalc totals (FC value 0–100 scale)
   const fcValueOf = (id: string) => fcValueMap.get(id) ?? 0;
@@ -432,16 +412,16 @@ export default function TradePage() {
 
               <div className="mt-5 grid gap-3 border-t border-white/[0.08] pt-4 sm:grid-cols-2">
                 {([["You receive", aPlayers, aValue, aProj], ["You give up", bPlayers, bValue, bProj]] as const).map(([label, list, value, ros]) => {
-                  const ppgValues = list.map((p) => contexts.get(p.id)?.ppg).filter((n): n is number => n != null);
+                  const ppgValues = list.map((p) => contexts.get(p.id)?.averagePpg).filter((n): n is number => n != null);
                   const ppg = ppgValues.length ? ppgValues.reduce((sum, n) => sum + n, 0) / ppgValues.length : null;
                   return <div key={label} className="space-y-1 rounded-lg border border-white/[0.06] bg-[#0D1412] p-3 text-xs">
                     <p className="font-semibold text-zinc-200">{label}</p>
                     <p className="text-zinc-400">Trade value <span className="float-right font-mono tabular-nums text-zinc-100">{value.toFixed(1)}</span></p>
-                    <p className="text-zinc-400">Adjusted ROS points <span className="float-right font-mono tabular-nums text-zinc-100">{ros.toFixed(1)}</span></p>
+                    <p className="text-zinc-400">Adjusted ROS points <span className="float-right font-mono tabular-nums text-zinc-100">{ros?.toFixed(1) ?? "—"}</span></p>
                     {list.length > (label === "You receive" ? bPlayers.length : aPlayers.length) && <p className="text-zinc-400">Package adjustment <span className="float-right font-mono tabular-nums text-zinc-100">{(value - list.reduce((sum, p) => sum + valueOf(p.id), 0)).toFixed(1)}</span></p>}
                     <p className="text-zinc-400">Avg PPG <span className="float-right font-mono tabular-nums text-zinc-100">{ppg == null ? "—" : ppg.toFixed(1)}</span></p>
-                    {list.filter(p => !["K", "DEF"].includes(p.position)).map(p => <p key={p.id} className="text-zinc-400">
-                      {p.name} · remaining schedule <span className="float-right">{p.scheduleMultiplier == null ? "Unavailable" : `${p.scheduleMultiplier.toFixed(2)}×`}</span>
+                    {list.filter(p => p.scheduleMultiplier != null && !["K", "DEF"].includes(p.position)).map(p => <p key={p.id} className="text-zinc-400">
+                      {p.name} · remaining schedule <span className="float-right">{p.scheduleMultiplier?.toFixed(2)}×</span>
                     </p>)}
                     {list.flatMap((p) => (contexts.get(p.id)?.reasonTags ?? []).map((tag) => <span key={`${p.id}-${tag}`} className="mr-1 mt-1 inline-flex rounded border border-white/[0.08] px-1.5 py-0.5 text-[10px] text-zinc-300">{p.name}: {tag}</span>))}
                   </div>;
@@ -475,13 +455,13 @@ export default function TradePage() {
                     <div className="bg-cyan-700" style={{ width: `${aFcTotal + bFcTotal > 0 ? (bFcTotal / (aFcTotal + bFcTotal)) * 100 : 50}%` }} />
                   </div>
                   <p className="mt-2 text-[10px] text-zinc-500">
-                    FantasyCalc consensus is shown as an independent cross-check of DraftEdge VALUE.
+                    These totals show market values before package and availability adjustments.
                   </p>
                 </div>
               )}
 
               <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
-                <span className="text-zinc-300">VALUE</span> blends market data with projections and positional depth when market data is available. K and DEF earn 0.15 value per projected point above replacement, capped at 5.0. Each extra player costs 5 value for the displaced bench spot. Remaining value counts at 75% for the first extra player, then 56.25% for the next.
+                <span className="text-zinc-300">VALUE</span> uses FantasyCalc’s league-wide 0–100 scale for matched players. Other players use projected points above replacement. Unmatched K and DEF earn 0.15 value per projected point above replacement, capped at 5.0. Each extra player costs 5 value for the displaced bench spot. Remaining value counts at 75% for the first extra player, then 56.25% for the next.
                 <span className="ml-2 text-cyan-300/80">FC</span> = community consensus from FantasyCalc.com.
               </p>
             </div>

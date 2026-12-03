@@ -42,13 +42,13 @@ export function buildTradeValues(
   for (const p of players) {
     const vorp = surplus.get(p.id) ?? 0;
     let value: number;
-    if (p.position === "K" || p.position === "DEF") {
+    const market = marketValues?.get(p.id);
+    if (market !== undefined && Number.isFinite(market)) {
+      value = Math.max(0, Math.min(100, market));
+    } else if (p.position === "K" || p.position === "DEF") {
       value = Math.min(5, vorp * .15);
     } else {
-      const model = 100 * vorp / best;
-      const market = marketValues?.get(p.id);
-      const consensus = market && Number.isFinite(market) ? Math.max(0, Math.min(100, market)) : undefined;
-      value = consensus === undefined ? model : .9 * model + .1 * consensus;
+      value = 100 * vorp / best;
     }
     values.set(p.id, noRemainingProduction(p) ? 0 : tenth(value));
   }

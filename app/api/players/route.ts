@@ -35,6 +35,7 @@ interface LivePlayer {
   team: string;
   searchRank: number;
   gsisId: string;
+  espnId?: string;
   injuryStatus: InjuryStatus | null;
   injuryBodyPart: string | null;
   outForSeason: boolean;
@@ -47,6 +48,7 @@ interface SleeperPlayer {
   first_name?: string;
   last_name?: string;
   search_rank?: number;
+  espn_id?: string | number | null;
   gsis_id?: string | null;
   injury_status?: string | null;
   injury_body_part?: string | null;
@@ -99,6 +101,7 @@ async function fetchLivePlayers(): Promise<LivePlayer[]> {
         position: pos,
         team,
         searchRank: Number(p.search_rank ?? 9999999),
+        espnId: p.espn_id ? String(p.espn_id) : undefined,
         gsisId: p.gsis_id ?? "",
         injuryStatus: normalizeInjuryStatus(p.injury_status || (status.toLowerCase().includes("suspend") ? "SUS" : null)),
         injuryBodyPart: p.injury_body_part ?? null,
@@ -144,6 +147,7 @@ function mergeWithSeed(
       match.position = l.position;
       match.source = "live";
       match.sleeperId = l.id;
+      match.espnId = l.espnId;
       match.injuryStatus = l.injuryStatus;
       match.injuryBodyPart = l.injuryBodyPart;
       match.outForSeason = l.outForSeason;
@@ -176,6 +180,7 @@ function mergeWithSeed(
         byName.team = l.team;
         byName.source = "live";
         byName.sleeperId = l.id;
+        byName.espnId = l.espnId;
         byName.injuryStatus = l.injuryStatus;
         byName.injuryBodyPart = l.injuryBodyPart;
         byName.outForSeason = l.outForSeason;
@@ -193,6 +198,7 @@ function mergeWithSeed(
       capped.push({
         id: l.id,
         sleeperId: l.id,
+        espnId: l.espnId,
         name: l.name,
         position: l.position,
         team: l.team,
@@ -424,9 +430,10 @@ async function getPlayers(req: NextRequest) {
       console.warn({ event: "snapshot_read_failed", scoring });
       return null;
     });
+    const state = snapshot ? null : await fetchSleeperState().catch(() => null);
     return NextResponse.json(snapshot ?? {
       players: buildSeedPlayers(scoring), source: "seed", schemaVersion: SNAPSHOT_SCHEMA_VERSION,
-      generatedAt: Date.now(), currentWeek: null,
+      generatedAt: Date.now(), currentWeek: state?.season_type === "regular" ? state.week : null,
     }, { headers: { "Cache-Control": req.headers.has("authorization") || req.headers.has("cookie")
       ? "private, no-store" : "public, s-maxage=" + (snapshot ? REVALIDATE_SECONDS : 60) + ", stale-while-revalidate=60" } });
   }

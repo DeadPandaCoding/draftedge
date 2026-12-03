@@ -12,6 +12,8 @@ export interface PlayerMatchupContext {
   teammateUsageBoost: number;
   backupQbDiscount: number;
   adjustedRosPoints: number;
+  remainingPoints: number | null;
+  averagePpg: number | null;
   adjustedWeeklyPoints: number | null;
   opponentRank: null;
   matchupGrade: null;
@@ -134,6 +136,12 @@ export function buildMatchupContext(
     const weight = ppg == null ? 0 : .7 * Math.min(1, games / 4);
     const expected = rosPoints * (1 - weight) + (ppg ?? 0) * gamesLeft * weight;
     const schedule = player.position === "DEF" || player.position === "K" ? 1 : player.scheduleMultiplier ?? 1;
+    const adjustedRosPoints = noRemainingProduction(player) ? 0 : Math.round(expected * factor * schedule * 10) / 10;
+    const knownHorizon = player.remainingGames != null || (currentWeek != null && currentWeek >= 1 && currentWeek <= 18);
+    const remainingPoints = knownHorizon || noRemainingProduction(player) ? adjustedRosPoints
+      : player.rosProjection != null ? Math.round(player.rosProjection * factor * schedule * 10) / 10 : null;
+    const projectedAverage = knownHorizon && gamesLeft > 0 && player.rosProjection != null
+      ? player.rosProjection / gamesLeft : player.projection > 0 ? player.projection / 17 : weeklyPoints;
     if (noRemainingProduction(player)) tags.push("No remaining production expected");
     if (schedule !== 1) tags.push(`Remaining opponents ${schedule > 1 ? "+" : ""}${Math.round((schedule - 1) * 100)}%`);
     contexts.set(player.id, {
@@ -145,7 +153,9 @@ export function buildMatchupContext(
       healthDiscount: health,
       teammateUsageBoost: usageBoost,
       backupQbDiscount: qbDiscount,
-      adjustedRosPoints: noRemainingProduction(player) ? 0 : Math.round(expected * factor * schedule * 10) / 10,
+      adjustedRosPoints,
+      remainingPoints,
+      averagePpg: ppg ?? projectedAverage,
       adjustedWeeklyPoints:
         weeklyPoints == null
           ? null

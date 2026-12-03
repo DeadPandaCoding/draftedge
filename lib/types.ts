@@ -16,6 +16,7 @@ export interface Player {
   id: string;
   /** Sleeper's platform ID when matched into a DraftEdge seed record. */
   sleeperId?: string;
+  espnId?: string;
   name: string;
   position: Position;
   team: string; // NFL abbreviation, "FA" when unassigned

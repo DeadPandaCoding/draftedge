@@ -20,6 +20,43 @@ const snapshot = new Map([
   ["jamarr-chase", [3.2, 133.71]], ["chase-brown", [14.2, 90.62]], ["parker-washington", [58.8, 111.04]],
 ]);
 const seed = buildSeedPlayers("ppr");
+const { fetchFantasyCalc, fantasyCalcBoard } = await import("../lib/fantasycalc.ts");
+const marketFixture = [
+  { player: { name: "Jahmyr Gibbs", position: "RB", sleeperId: "g", age: 24.7 }, value: 10893 },
+  { player: { name: "Joe Burrow", position: "QB", espnId: 99, age: 30.0 }, value: 4624 },
+  { player: { name: "Missing Value", position: "QB", age: 41 } },
+];
+const originalFetch = globalThis.fetch;
+let entries;
+try {
+  globalThis.fetch = async url => {
+    assert.deepEqual(Object.fromEntries(new URL(url).searchParams), { isDynasty: "false", numQbs: "1", numTeams: "10", ppr: "1" });
+    return Response.json(marketFixture);
+  };
+  entries = await fetchFantasyCalc({ numQbs: 1, numTeams: 10, ppr: 1 });
+} finally {
+  globalThis.fetch = originalFetch;
+}
+assert.equal(entries.length, 2);
+const gibbs = { ...seed.find(p => p.name === "Jahmyr Gibbs"), sleeperId: "g", espnId: "99" };
+const burrow = { ...seed.find(p => p.name === "Joe Burrow"), espnId: "99", name: "Alternate spelling" };
+const tradeBoard = [gibbs, burrow];
+const matched = fantasyCalcBoard(tradeBoard, entries).fcValueMap;
+assert.equal(fantasyCalcBoard([burrow], entries).fcValueMap.get(burrow.id), 42.4);
+assert.equal(fantasyCalcBoard([{ ...burrow, espnId: undefined, name: "Joe Burrow Jr." }], entries).fcValueMap.get(burrow.id), 42.4);
+const tradeValues = buildTradeValues(tradeBoard, 10, matched);
+const give = packageTradeValue([tradeValues.get(gibbs.id)], 1);
+const receive = packageTradeValue([tradeValues.get(burrow.id)], 1);
+assert.equal(give, 100);
+assert.equal(receive, 42.4);
+assert.equal(receive - give, -57.6);
+const verdict = gradeTrade(receive - give, receive + give);
+assert.equal(verdict.letter, "F");
+assert.equal(verdict.label, "Clear loss");
+const lateSeason = buildMatchupContext([gibbs], 18).get(gibbs.id);
+assert.equal(lateSeason.remainingPoints, Math.round(gibbs.projection / 17 * 10) / 10);
+assert.equal(lateSeason.averagePpg, gibbs.projection / 17);
+assert.equal(buildMatchupContext([gibbs]).get(gibbs.id).remainingPoints, null);
 const { teamSchedules } = await import("../lib/nflverse.ts");
 const game = (week, home_team, away_team, home_score = "", away_score = "") =>
   ({ season: "2026", game_type: "REG", week: String(week), home_team, away_team, home_score, away_score });

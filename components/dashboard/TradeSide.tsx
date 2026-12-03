@@ -8,7 +8,7 @@ import type { PlayerMatchupContext } from "@/lib/matchup-context";
 
 type Side = "A" | "B";
 interface Props {
-  side: Side; title: string; list: Player[]; totalValue: number; totalProj: number; fcTotal?: number;
+  side: Side; title: string; list: Player[]; totalValue: number; totalProj: number | null; fcTotal?: number;
   players: Player[]; excluded: Set<string>; values: Map<string, number>; contexts: Map<string, PlayerMatchupContext>;
   fcEntryMap?: Map<string, FantasyCalcEntry>; fcValueOf?: (id: string) => number;
   myPlayerIds?: Set<string>; myRosterPlayers?: Player[]; initialQuery?: string; previewQuery?: string;
@@ -50,7 +50,7 @@ export function TradeSide({ side, title, list, totalValue, totalProj, fcTotal = 
           </div>
         </div>
         <div className="mt-0.5 text-[11px] text-zinc-500">
-          {(contexts.get(p.id)?.adjustedRosPoints ?? p.projection).toFixed(1)} ROS pts · ADP {formatPositiveStat(p.adp)}
+          {contexts.get(p.id)?.remainingPoints?.toFixed(1) ?? "—"} ROS pts · ADP {formatPositiveStat(p.adp)}
           {fcEntry && (
             <>
               <span className="mx-1">·</span>
@@ -131,7 +131,7 @@ export function TradeSide({ side, title, list, totalValue, totalProj, fcTotal = 
       {list.length > 0 && (
         <div className="mt-3 flex items-center justify-between border-t border-zinc-800 pt-3 text-xs text-zinc-400">
           <span>Projection</span>
-          <span className="font-tech font-semibold text-zinc-200">{totalProj.toFixed(1)} pts</span>
+          <span className="font-tech font-semibold text-zinc-200">{totalProj?.toFixed(1) ?? "—"} pts</span>
         </div>
       )}
     </div>
