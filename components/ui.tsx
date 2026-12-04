@@ -34,6 +34,19 @@ export function PosBadge({ position, size = "sm" }: { position: Position; size?:
   );
 }
 
+const tradePositionTints: Record<Position, string> = {
+  QB: "border-rose-400/25 bg-rose-400/5 text-rose-200",
+  RB: "border-emerald-400/25 bg-emerald-400/5 text-emerald-200",
+  WR: "border-sky-400/25 bg-sky-400/5 text-sky-200",
+  TE: "border-amber-400/25 bg-amber-400/5 text-amber-200",
+  K: "border-slate-400/25 bg-slate-400/5 text-slate-300",
+  DEF: "border-slate-400/25 bg-slate-400/5 text-slate-300",
+};
+
+export function TradePositionTag({ position }: { position: Position }) {
+  return <span className={`inline-flex shrink-0 items-center rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${tradePositionTints[position]}`}>{position}</span>;
+}
+
 export function InjuryBadge({ status }: { status?: InjuryStatus | null }) {
   if (!status) return null;
   const style = status === "Q"

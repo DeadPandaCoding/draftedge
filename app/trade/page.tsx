@@ -33,7 +33,7 @@ import AppShell from "@/components/dashboard/AppShell";
 import { TradeSide } from "@/components/dashboard/TradeSide";
 import { ShareButtons } from "@/components/dashboard/ShareButtons";
 import { ToolLoadingState } from "@/components/dashboard/ToolLoadingState";
-import { InjuryBadge, PosBadge, Skeleton } from "@/components/ui";
+import { InjuryBadge, TradePositionTag, Skeleton } from "@/components/ui";
 
 type Side = "A" | "B";
 
@@ -343,7 +343,7 @@ export default function TradePage() {
                   const added = sideB.includes(player.id);
                   const otherSide = sideA.includes(player.id);
                   return <div key={player.id} className="flex items-center gap-2.5 px-3 py-2">
-                    <PosBadge position={player.position} size="xs" />
+                    <TradePositionTag position={player.position} />
                     <div className="min-w-0 flex-1"><div className="flex items-center gap-1.5"><span className="truncate text-xs font-semibold text-zinc-100">{player.name}</span><InjuryBadge status={player.injuryStatus} /></div><p className="font-mono text-[10px] tabular-nums text-zinc-500">{player.team} · {valueOf(player.id).toFixed(1)} value</p></div>
                     <button type="button" onClick={() => toggleSyncedPlayer("B", player)} className={`rounded-md px-2 py-1 text-[10px] font-semibold ${added ? "bg-white/[0.08] text-zinc-300" : "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"}`}>{added ? "Added" : otherSide ? "Move →" : "+ Add"}</button>
                   </div>;
@@ -361,7 +361,7 @@ export default function TradePage() {
                   const added = sideA.includes(player.id);
                   const otherSide = sideB.includes(player.id);
                   return <div key={player.id} className="flex items-center gap-2.5 px-3 py-2">
-                    <PosBadge position={player.position} size="xs" />
+                    <TradePositionTag position={player.position} />
                     <div className="min-w-0 flex-1"><div className="flex items-center gap-1.5"><span className="truncate text-xs font-semibold text-zinc-100">{player.name}</span><InjuryBadge status={player.injuryStatus} /></div><p className="font-mono text-[10px] tabular-nums text-zinc-500">{player.team} · {valueOf(player.id).toFixed(1)} value</p></div>
                     <button type="button" onClick={() => toggleSyncedPlayer("A", player)} className={`rounded-md px-2 py-1 text-[10px] font-semibold ${added ? "bg-white/[0.08] text-zinc-300" : "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"}`}>{added ? "Added" : otherSide ? "Move →" : "+ Add"}</button>
                   </div>;

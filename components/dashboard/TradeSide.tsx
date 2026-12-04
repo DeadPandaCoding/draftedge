@@ -1,5 +1,5 @@
 import { PlayerPicker } from "./PlayerPicker";
-import { PosBadge } from "@/components/ui";
+import { TradePositionTag } from "@/components/ui";
 import { XIcon } from "@/components/icons";
 import type { Player } from "@/lib/types";
 
@@ -18,10 +18,10 @@ export function TradeSide({ side, title, list, totalValue, totalProj, fcTotal = 
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate font-semibold text-zinc-200">{p.name}</span>
-            <PosBadge position={p.position} size="xs" />
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <span className="font-tech text-sm font-bold text-emerald-300">{valueOf(p.id).toFixed(1)}</span>
+            <TradePositionTag position={p.position} />
+            <span className="min-w-[5ch] text-right font-mono text-sm font-bold tabular-nums text-emerald-300">{valueOf(p.id).toFixed(1)}</span>
             <button
               type="button"
               onClick={() => remove(side, p.id)}
@@ -80,7 +80,7 @@ export function TradeSide({ side, title, list, totalValue, totalProj, fcTotal = 
         </div>
       )}
       <div className="mb-3">
-        <PlayerPicker initialQuery={initialQuery} previewQuery={previewQuery}
+        <PlayerPicker tradeLayout initialQuery={initialQuery} previewQuery={previewQuery}
           players={players}
           exclude={excluded}
           tradeValues={values}

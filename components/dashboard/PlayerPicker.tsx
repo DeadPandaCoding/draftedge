@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Player } from "@/lib/types";
-import { InjuryBadge, PosBadge } from "@/components/ui";
+import { InjuryBadge, PosBadge, TradePositionTag } from "@/components/ui";
 import { SearchIcon } from "@/components/icons";
 import { normalizeSearchText } from "@/lib/utils";
 
@@ -12,6 +12,7 @@ export function PlayerPicker({
   onPick,
   placeholder = "Search players…",
   tradeValues,
+  tradeLayout = false,
   initialQuery = "",
   previewQuery,
 }: {
@@ -22,6 +23,7 @@ export function PlayerPicker({
   initialQuery?: string;
   previewQuery?: string;
   tradeValues?: Map<string, number>;
+  tradeLayout?: boolean;
 }) {
   const [query, setQ] = useState(initialQuery);
   const q = previewQuery ?? query;
@@ -91,6 +93,13 @@ export function PlayerPicker({
                 }}
                 className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-3 py-2 text-left transition-colors hover:bg-white/[0.04]"
               >
+                {tradeLayout ? <>
+                  <span className="truncate text-sm font-semibold text-zinc-100">{p.name}</span>
+                  <TradePositionTag position={p.position} />
+                  <span className="min-w-[5ch] text-right font-mono text-xs tabular-nums text-zinc-300">
+                    <span className="sr-only">Trade value </span>{tradeValues?.get(p.id)?.toFixed(1) ?? "—"}
+                  </span>
+                </> : <>
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate text-sm font-semibold text-zinc-100">{p.name}</span>
                   <InjuryBadge status={p.injuryStatus} />
@@ -103,6 +112,7 @@ export function PlayerPicker({
                 <span className="min-w-0 truncate text-[10px] text-zinc-500">
                   {p.team} · BYE {p.bye || "—"} · PPG {p.usage?.games && p.actualPoints != null ? (p.actualPoints / p.usage.games).toFixed(1) : "—"}
                 </span>
+                </>}
               </button>
             ))}
           </div>
