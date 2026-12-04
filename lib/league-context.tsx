@@ -5,10 +5,12 @@ import { useAuth } from "@/lib/auth";
 import type { ScoringFormat } from "@/lib/types";
 import type { Player } from "@/lib/types";
 import type { SyncedSleeperLeague } from "@/lib/sleeper-sync";
+import { refreshOnce, isLeagueStale } from "@/lib/morning-sync";
 
 const ACTIVE_LEAGUE_KEY = "draftedge.active-sleeper-league.v1";
 
 interface LeagueContextValue {
+  needsEspnRefresh: boolean;
   leagues: SyncedSleeperLeague[];
   activeLeague: SyncedSleeperLeague | null;
   activeLeagueId: string | null;
@@ -103,12 +105,12 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       });
-      const result = await response.json() as { error?: string; teams?: Array<{ teamId: string; label: string }>; needsTeamSelection?: boolean; league?: { platform_league_id: string } };
+      const result = await response.json() as { error?: string; teams?: Array<{ teamId: string; label: string }>; needsTeamSelection?: boolean; league?: { id: string } };
       if (!response.ok) throw new Error(result.error ?? "ESPN sync failed.");
       if (result.needsTeamSelection) return { teams: result.teams, needsTeamSelection: true };
       if (!mounted.current) return {};
-      if (input.espnS2 && input.swid && result.league?.platform_league_id) {
-        setEspnCredentials((current) => ({ ...current, [result.league!.platform_league_id]: { espnS2: input.espnS2!, swid: input.swid! } }));
+      if (input.espnS2 && input.swid && result.league?.id) {
+        setEspnCredentials((current) => ({ ...current, [result.league!.id]: { espnS2: input.espnS2!, swid: input.swid! } }));
       }
       await reload();
       return { teams: result.teams, needsTeamSelection: false };
@@ -129,7 +131,8 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
     try {
       const response = await fetch("/api/leagues/sync/espn", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leagueId: league.platform_league_id, teamId: league.platform_user_id, ...espnCredentials[league.platform_league_id] }),
+        body: JSON.stringify({ leagueId: league.platform_league_id, teamId: league.platform_user_id,
+          ...(league.espn_requires_credentials !== false && league.id ? espnCredentials[league.id] : {}) }),
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error ?? "ESPN sync failed.");
@@ -149,7 +152,7 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
       if (disconnected?.platform === "espn") {
         setEspnCredentials(previous => {
           const next = { ...previous };
-          delete next[disconnected.platform_league_id];
+          delete next[id];
           return next;
         });
       }
@@ -165,8 +168,27 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
   }, [leagues, reload]);
 
   const activeLeague = leagues.find((league) => league.id === activeLeagueId) ?? leagues[0] ?? null;
-  const value = useMemo(() => ({ leagues, activeLeague, activeLeagueId, loading, error, setActiveLeagueId, connectSleeper, connectEspn, syncNow, disconnectLeague, reload }),
-    [leagues, activeLeague, activeLeagueId, loading, error, setActiveLeagueId, connectSleeper, connectEspn, syncNow, disconnectLeague, reload]);
+  const needsCredentials = activeLeague?.platform === "espn" && activeLeague.espn_requires_credentials !== false
+    && !espnCredentials[activeLeague.id ?? ""];
+  const needsEspnRefresh = Boolean(needsCredentials && user?.id === activeLeague?.user_id
+    && activeLeague && (activeLeague.needs_user_refresh || isLeagueStale(activeLeague.last_synced_at)));
+  useEffect(() => {
+    if (!user || !activeLeague?.id || activeLeague.user_id !== user.id) return;
+    const key = "draftedge.morning-sync." + activeLeague.id + ".completed";
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === key) void reload().catch(() => setError("Could not load synced leagues."));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [user, activeLeague, reload]);
+  useEffect(() => {
+    if (!supabaseEnabled || !user || loading || !activeLeague?.id || activeLeague.user_id !== user.id || needsCredentials) return;
+    const key = "draftedge.morning-sync." + activeLeague.id;
+    void refreshOnce(key, activeLeague.last_synced_at, () => syncNow(activeLeague.platform_league_id))
+      .catch(() => { /* syncNow reports errors through the league panel */ });
+  }, [activeLeague, loading, needsCredentials, supabaseEnabled, syncNow, user]);
+  const value = useMemo(() => ({ leagues, activeLeague, activeLeagueId, needsEspnRefresh, loading, error, setActiveLeagueId, connectSleeper, connectEspn, syncNow, disconnectLeague, reload }),
+    [leagues, activeLeague, activeLeagueId, needsEspnRefresh, loading, error, setActiveLeagueId, connectSleeper, connectEspn, syncNow, disconnectLeague, reload]);
   return <LeagueContext.Provider value={value}>{children}</LeagueContext.Provider>;
 }
 

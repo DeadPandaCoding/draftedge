@@ -20,6 +20,8 @@ interface EspnEntry { lineupSlotId?: number; playerId?: number; playerPoolEntry?
 interface EspnTeam { id: number; abbrev?: string; location?: string; nickname?: string; name?: string; owners?: string[]; roster?: { entries?: EspnEntry[] }; }
 interface EspnLeagueResponse {
   id: number;
+  seasonId?: number;
+  scoringPeriodId?: number;
   settings?: {
     name?: string;
     size?: number;
@@ -93,7 +95,12 @@ export async function syncEspnLeague(input: {
     if (value !== undefined && !espnFields[key].test(value)) throw new Error("Invalid ESPN input.");
   }
   const leagueId = input.leagueId.trim();
-  const season = input.season ?? "2026";
+  const gameResponse = await fetch(ESPN_API.replace(/\/seasons$/, ""), {
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000),
+  });
+  if (!gameResponse.ok) throw new Error("ESPN season unavailable.");
+  const game = await gameResponse.json() as { currentSeasonId: number; currentSeason?: { currentScoringPeriod?: { id: number } } };
+  const season = input.season ?? String(game.currentSeasonId);
   if (!/^\d{1,12}$/.test(leagueId)) throw new Error("Enter a valid ESPN league ID.");
   if (!/^20\d{2}$/.test(season)) throw new Error("Enter a valid NFL season.");
   const headers = new Headers({ Accept: "application/json", "User-Agent": "DraftEdge/1.0" });
@@ -103,7 +110,10 @@ export async function syncEspnLeague(input: {
     if (/[;\r\n]/.test(input.espnS2) || /[;\r\n]/.test(input.swid)) throw new Error("ESPN cookie values contain invalid characters.");
     headers.set("Cookie", `espn_s2=${input.espnS2}; SWID=${input.swid}`);
   }
-  const url = `${ESPN_API}/${season}/segments/0/leagues/${encodeURIComponent(leagueId)}?view=mTeam&view=mRoster&view=mSettings&view=mDraftDetail`;
+  const url = new URL(`${ESPN_API}/${season}/segments/0/leagues/${encodeURIComponent(leagueId)}`);
+  for (const view of ["mTeam", "mRoster", "mSettings", "mMatchup", "mDraftDetail"]) url.searchParams.append("view", view);
+  const period = game.currentSeason?.currentScoringPeriod?.id;
+  if (+season === game.currentSeasonId && period && Number.isInteger(period)) url.searchParams.set("scoringPeriodId", String(period));
   const response = await fetch(url, { headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15_000) });
   if (response.status === 401 || response.status === 403) throw new Error("ESPN denied access. Ask your league manager to open ESPN League Settings and enable Make League Viewable to Public, then reconnect. For a private league, enter current espn_s2 and SWID cookies.");
   if (response.status === 404) throw new Error("ESPN league was not found for that season.");
@@ -144,8 +154,12 @@ export async function syncEspnLeague(input: {
       platform_user_id: selectedTeamId ?? "espn-public",
       sleeper_username: null,
       league_name: settings?.name ?? `ESPN League ${leagueId}`,
-      season,
+      season: String(data.seasonId ?? season),
+      scoring_period_id: data.scoringPeriodId ?? (+season === game.currentSeasonId ? period : undefined),
+      espn_requires_credentials: Boolean(input.swid),
+      needs_user_refresh: false,
       scoring_format: scoringFromReceptionPoints(receptionPoints),
+      scoring_settings: settings?.scoringSettings ?? {},
       te_premium: false,
       total_teams: Number(settings?.size) || data.teams.length || 12,
       roster_positions: rosterPositions,

@@ -30,6 +30,10 @@ export interface SyncedSleeperLeague {
   draft_id: string | null;
   drafted_player_ids: string[];
   last_synced_at: string;
+  espn_requires_credentials?: boolean | null;
+  needs_user_refresh?: boolean;
+  scoring_period_id?: number;
+  scoring_settings?: Record<string, unknown>;
 }
 
 interface SleeperUser { user_id: string; display_name?: string | null; username?: string | null; metadata?: Record<string, unknown>; }
@@ -97,6 +101,7 @@ async function mapLeague(
     league_name: league.name ?? "Sleeper League",
     season: league.season ?? String(nflSeasonYear()),
     scoring_format: scoringFromReceptionPoints(Number(settings.rec ?? 0)),
+    scoring_settings: settings,
     te_premium: Number(settings.bonus_rec_te ?? 0) > 0,
     total_teams: Number(league.total_rosters) || mappedRosters.length || 12,
     roster_positions: league.roster_positions ?? [],

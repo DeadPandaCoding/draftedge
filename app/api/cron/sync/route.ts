@@ -3,9 +3,11 @@ import { SCORING_FORMATS } from "@/lib/types";
 import { NextRequest } from "next/server";
 import { GET as getPlayers } from "@/app/api/players/route";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { cronAuthorized, refreshConnections } from "@/lib/cron-leagues";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * Scheduled sync endpoint.
@@ -23,12 +25,6 @@ export const dynamic = "force-dynamic";
  */
 
 
-function isAuthorized(req: Request): boolean {
-  // Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`.
-  const auth = req.headers.get("authorization");
-  const secret = process.env.CRON_SECRET;
-  return Boolean(secret && auth === `Bearer ${secret}`);
-}
 
 interface SyncResult {
   scoring: string;
@@ -44,6 +40,26 @@ async function runSync(): Promise<Response> {
   }
 
   const results: SyncResult[] = [];
+  const leagueRun = refreshConnections(async (before, after) => {
+    let query = admin.from("user_leagues")
+      .select("id,platform,platform_league_id,platform_user_id,sleeper_username,espn_requires_credentials,needs_user_refresh,last_synced_at")
+      .lt("last_synced_at", before).order("id").limit(30);
+    if (after) query = query.gt("id", after);
+    const { data, error } = await query;
+    if (error) throw new ApiFailure(500, "league_scan");
+    return data;
+  }, async (row, changes) => {
+    const { data, error } = await admin.from("user_leagues").update(changes)
+      .eq("id", row.id).eq("last_synced_at", row.last_synced_at).select("id");
+    if (error) throw new ApiFailure(500, "league_write");
+    return Boolean(data?.length);
+  }).then(summary => {
+    console.info({ event: "morning_league_sync", ...summary });
+    return summary;
+  }).catch(() => {
+    console.error({ event: "league_scan_failed" });
+    return null;
+  });
 
   for (const scoring of SCORING_FORMATS) {
     try {
@@ -92,17 +108,20 @@ async function runSync(): Promise<Response> {
     }
   }
 
+  const leagues = await leagueRun;
+  if (!leagues) throw new ApiFailure(500, "league_scan");
   if (results.some(result => result.error)) throw new ApiFailure(502, "snapshot_write_or_refresh");
   return privateJson({
-    ok: results.every((r) => !r.error),
+    ok: leagues.failed === 0,
     synced: results,
+    leagues,
     timestamp: new Date().toISOString(),
   });
 }
 
 export function GET(req: Request) {
   return api("cron_sync", async () => {
-    if (!isAuthorized(req)) throw new ApiFailure(401, "cron_denied");
+    if (!cronAuthorized(req, process.env.CRON_SECRET)) throw new ApiFailure(401, "cron_denied");
     checkQuery(req);
     if (req.body) throw new ApiFailure(400, "unexpected_body");
     return runSync();

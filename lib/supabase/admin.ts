@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import type { SyncedSleeperLeague } from "../sleeper-sync";
 
 /**
  * Supabase admin client for server-side cron jobs and sync writes.
@@ -11,7 +12,14 @@ import { createClient } from "@supabase/supabase-js";
  */
 type AdminSchema = {
   public: {
-    Tables: Record<string, never>;
+    Tables: {
+      user_leagues: {
+        Row: { [K in keyof SyncedSleeperLeague]: SyncedSleeperLeague[K] } & { id: string };
+        Update: Partial<{ [K in keyof SyncedSleeperLeague]: SyncedSleeperLeague[K] }>;
+        Insert: never;
+        Relationships: [];
+      };
+    };
     Views: Record<string, never>;
     Functions: {
       consume_sync_quota: { Args: { principal: string; ip_hash: string; kind: string }; Returns: undefined };

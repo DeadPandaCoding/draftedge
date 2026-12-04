@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { LogoutIcon } from "@/components/icons";
 import { SiteHeader } from "@/components/ui/header";
+import Link from "next/link";
+import { useSyncedLeagues } from "@/lib/league-context";
 
 export default function AppShell({
   children,
@@ -17,6 +19,7 @@ export default function AppShell({
   draftRoom?: boolean;
 }) {
   const { signOut } = useAuth();
+  const { needsEspnRefresh } = useSyncedLeagues();
 
   return (
     <div className={`relative flex min-h-screen flex-col text-zinc-200 ${draftRoom ? "lg:h-dvh lg:min-h-0" : ""}`}>
@@ -40,6 +43,9 @@ export default function AppShell({
 
       {/* ── Main ─────────────────────────────────────────────── */}
       <main className={`relative z-10 mx-auto w-full flex-1 ${draftRoom ? "min-h-0" : "px-6 pb-20"} ${maxWidth} ${className}`}>
+        {needsEspnRefresh && <Link href="/leagues?refresh=espn#league-sync" className="my-2 block text-xs text-amber-200 underline underline-offset-4">
+          Sync outdated — click to refresh ESPN roster
+        </Link>}
         {children}
       </main>
 

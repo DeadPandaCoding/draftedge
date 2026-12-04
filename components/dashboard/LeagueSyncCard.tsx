@@ -4,6 +4,7 @@ import { LeagueSummary } from "./LeagueSummary";
 import { FormEvent, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useSyncedLeagues } from "@/lib/league-context";
+import { useSearchParams } from "next/navigation";
 
 function relativeTime(timestamp: string): string {
   const date = new Date(timestamp).getTime();
@@ -21,7 +22,11 @@ type Platform = "sleeper" | "espn";
 export function LeagueSyncCard({ compactWhenConnected = false }: { compactWhenConnected?: boolean }) {
   const { supabaseEnabled } = useAuth();
   const connections = useSyncedLeagues();
-  return <LeagueSyncPanel connections={connections} supabaseEnabled={supabaseEnabled} compactWhenConnected={compactWhenConnected} />;
+  const params = useSearchParams();
+  const refresh = params.get("refresh") === "espn" && connections.activeLeague?.platform === "espn";
+  return <LeagueSyncPanel key={refresh ? connections.activeLeague?.id : "connect"} connections={connections}
+    initialPlatform={refresh ? "espn" : "sleeper"} initialLeagueId={refresh ? connections.activeLeague?.platform_league_id : undefined}
+    initiallyShowConnectForm={refresh} supabaseEnabled={supabaseEnabled} compactWhenConnected={compactWhenConnected} />;
 }
 
 type Connections = Pick<ReturnType<typeof useSyncedLeagues>, "leagues" | "activeLeague" | "loading" | "error" | "connectSleeper" | "connectEspn" | "syncNow" | "disconnectLeague" | "setActiveLeagueId">;
@@ -70,7 +75,7 @@ export function LeagueSyncPanel({ connections, supabaseEnabled, compactWhenConne
   };
 
   return (
-    <section className="mt-8 rounded-2xl border border-white/[0.08] bg-[#0D1412] p-4 sm:p-5" aria-label="Fantasy league sync">
+    <section id="league-sync" className="mt-8 rounded-2xl border border-white/[0.08] bg-[#0D1412] p-4 sm:p-5" aria-label="Fantasy league sync">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400">League Sync</p>
@@ -133,7 +138,7 @@ export function LeagueSyncPanel({ connections, supabaseEnabled, compactWhenConne
                 {pendingTeams && <label className="block text-xs text-zinc-400">Which team is yours?
                   <select value={teamId} onChange={(event) => setTeamId(event.target.value)} className="mt-1.5 block w-full rounded-lg border border-white/[0.1] bg-[#080E0C] px-3 py-2.5 text-sm text-white sm:max-w-sm">{pendingTeams.map((team) => <option key={team.teamId} value={team.teamId}>{team.label}</option>)}</select>
                 </label>}
-                {!localExample && <details className="rounded-lg border border-white/[0.08] bg-[#080E0C] px-3 py-2.5">
+                {!localExample && <details open={initiallyShowConnectForm || undefined} className="rounded-lg border border-white/[0.08] bg-[#080E0C] px-3 py-2.5">
                   <summary className="cursor-pointer text-xs font-medium text-zinc-300">Private league? Add ESPN cookies</summary>
                   <p className="mt-2 text-xs leading-relaxed text-zinc-500">On ESPN Fantasy, open DevTools → Application → Cookies, then copy <code>espn_s2</code> and <code>SWID</code>. These are sent only to DraftEdge’s sync endpoint and are not saved.</p>
                   <div className="mt-2 grid gap-2 sm:grid-cols-2">
