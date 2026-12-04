@@ -118,7 +118,7 @@ function TradeStage() {
           return <div key={side} className="min-w-0" data-receive={side === "A" ? "" : undefined}>
             <TradeSide side={side} title={side === "A" ? "You receive" : "You give up"} list={list}
               totalValue={total(side)} totalProj={list.reduce((sum, p) => sum + CONTEXTS.get(p.id)!.adjustedRosPoints, 0)}
-              players={[playerFor("james-cook-iii")]} excluded={excluded} values={VALUES} contexts={CONTEXTS}
+              players={[playerFor("james-cook-iii")]} excluded={excluded} values={VALUES}
               previewQuery={side === "A" ? receiveQuery : ""} add={ignoreInteraction} remove={ignoreInteraction} />
           </div>;
         })}

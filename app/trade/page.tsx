@@ -174,7 +174,7 @@ export default function TradePage() {
     return () => { cancelled = true; };
   }, [teamCount, scoring, numQbs]);
 
-  const { fcValueMap, fcEntryMap } = useMemo(() => fantasyCalcBoard(players, fcEntries), [players, fcEntries]);
+  const { fcValueMap } = useMemo(() => fantasyCalcBoard(players, fcEntries), [players, fcEntries]);
 
   const playersById = useMemo(() => indexPlayersById(players), [players]);
   const contexts = useMemo(() => buildMatchupContext(players, currentWeek), [players, currentWeek]);
@@ -266,7 +266,7 @@ export default function TradePage() {
     return qs ? `${base}?${qs}` : base;
   };
 
-  const sideProps = { players, excluded, values, contexts, fcEntryMap, fcValueOf, myPlayerIds: new Set(myTeamPlayers.map(p => p.id)), myRosterPlayers: myTeamPlayers, add, remove };
+  const sideProps = { players, excluded, values, myRosterPlayers: myTeamPlayers, add, remove };
 
   if (loading || !user) {
     return <ToolLoadingState title="Fantasy Football Trade Analyzer" description="Compare fantasy football trade packages by player value, rest-of-season projections, roster fit, and matchup context." />;
@@ -461,7 +461,7 @@ export default function TradePage() {
               )}
 
               <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
-                <span className="text-zinc-300">VALUE</span> uses FantasyCalc’s league-wide 0–100 scale for matched players. Other players use projected points above replacement. Unmatched K and DEF earn 0.15 value per projected point above replacement, capped at 5.0. Each extra player costs 5 value for the displaced bench spot. Remaining value counts at 75% for the first extra player, then 56.25% for the next.
+                <span className="text-zinc-300">VALUE</span> uses FantasyCalc’s league-wide 0–100 scale for matched players. Other players use projected points above replacement. For unmatched K and DEF, the last starting slot sets replacement level. Each surplus point earns 0.15 value, capped at 5.0. Top-ten players above replacement earn at least 1.5. Each extra player costs 5 value for the displaced bench spot. Remaining value counts at 75% for the first extra player, then 56.25% for the next.
                 <span className="ml-2 text-cyan-300/80">FC</span> = community consensus from FantasyCalc.com.
               </p>
             </div>

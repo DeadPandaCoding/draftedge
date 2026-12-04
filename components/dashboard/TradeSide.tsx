@@ -1,44 +1,27 @@
 import { PlayerPicker } from "./PlayerPicker";
-import { PosBadge, InjuryBadge } from "@/components/ui";
+import { PosBadge } from "@/components/ui";
 import { XIcon } from "@/components/icons";
-import { formatPositiveStat } from "@/lib/player-display";
 import type { Player } from "@/lib/types";
-import type { FantasyCalcEntry } from "@/lib/fantasycalc";
-import type { PlayerMatchupContext } from "@/lib/matchup-context";
 
 type Side = "A" | "B";
 interface Props {
   side: Side; title: string; list: Player[]; totalValue: number; totalProj: number | null; fcTotal?: number;
-  players: Player[]; excluded: Set<string>; values: Map<string, number>; contexts: Map<string, PlayerMatchupContext>;
-  fcEntryMap?: Map<string, FantasyCalcEntry>; fcValueOf?: (id: string) => number;
-  myPlayerIds?: Set<string>; myRosterPlayers?: Player[]; initialQuery?: string; previewQuery?: string;
+  players: Player[]; excluded: Set<string>; values: Map<string, number>;
+  myRosterPlayers?: Player[]; initialQuery?: string; previewQuery?: string;
   add: (side: Side, player: Player) => void; remove: (side: Side, id: string) => void;
 }
-export function TradeSide({ side, title, list, totalValue, totalProj, fcTotal = 0, players, excluded, values, contexts, fcEntryMap, fcValueOf, myPlayerIds, myRosterPlayers = [], initialQuery, previewQuery, add, remove }: Props) {
+export function TradeSide({ side, title, list, totalValue, totalProj, fcTotal = 0, players, excluded, values, myRosterPlayers = [], initialQuery, previewQuery, add, remove }: Props) {
   const valueOf = (id: string) => values.get(id) ?? 0;
   const playerRow = (p: Player, side: Side) => {
-    const fcVal = fcValueOf?.(p.id) ?? 0;
-    const fcEntry = fcEntryMap?.get(p.id);
     return (
       <div key={p.id} className="rounded-lg bg-zinc-900/60 px-3 py-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate font-semibold text-zinc-200">{p.name}</span>
-            <InjuryBadge status={p.injuryStatus} />
             <PosBadge position={p.position} size="xs" />
-            {side === "A" && myPlayerIds?.has(p.id) && (
-              <span className="shrink-0 rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 ring-1 ring-inset ring-amber-400/30">
-                Already owned
-              </span>
-            )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <span className="font-tech text-sm font-bold text-emerald-300">{valueOf(p.id).toFixed(1)}</span>
-            {fcVal > 0 && (
-              <span className="font-tech text-[11px] font-semibold text-cyan-300/80">
-                {fcVal.toFixed(1)} <span className="text-[9px] text-zinc-500">FC</span>
-              </span>
-            )}
             <button
               type="button"
               onClick={() => remove(side, p.id)}
@@ -48,20 +31,6 @@ export function TradeSide({ side, title, list, totalValue, totalProj, fcTotal = 
               <XIcon size={13} />
             </button>
           </div>
-        </div>
-        <div className="mt-0.5 text-[11px] text-zinc-500">
-          {contexts.get(p.id)?.remainingPoints?.toFixed(1) ?? "—"} ROS pts · ADP {formatPositiveStat(p.adp)}
-          {fcEntry && (
-            <>
-              <span className="mx-1">·</span>
-              FC Rank #{fcEntry.overallRank}
-              {fcEntry.trend30Day !== 0 && (
-                <span className={`ml-1 ${fcEntry.trend30Day > 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                  {fcEntry.trend30Day > 0 ? "↑" : "↓"}{Math.abs(fcEntry.trend30Day)}
-                </span>
-              )}
-            </>
-          )}
         </div>
       </div>
     );

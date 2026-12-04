@@ -18,9 +18,18 @@ export function buildTradeValues(
     QB: roster.qb, RB: roster.rb, WR: roster.wr, TE: roster.te, K: roster.k, DEF: roster.def,
   };
   const reserves = new Map<Position, Player[]>();
+  const topSpecialists = new Set<string>();
   for (const pos of positions) {
     const board = players.filter(p => p.position === pos && points(p) > 0).sort((a,b) => points(b) - points(a));
-    reserves.set(pos, board.slice(Math.round(slots[pos] * teamCount)));
+    const starterCount = Math.round(slots[pos] * teamCount);
+    if (pos === "K" || pos === "DEF") {
+      // Use the weakest required starter as the streamable baseline.
+      const cutoff = Math.max(0, Math.min(board.length, starterCount) - 1);
+      reserves.set(pos, board.slice(cutoff));
+      for (const player of board.slice(0, 10)) topSpecialists.add(player.id);
+    } else {
+      reserves.set(pos, board.slice(starterCount));
+    }
   }
   // Fill flexible starting jobs from the best still-eligible players, once each.
   const starters = new Set<string>();
@@ -46,7 +55,8 @@ export function buildTradeValues(
     if (market !== undefined && Number.isFinite(market)) {
       value = Math.max(0, Math.min(100, market));
     } else if (p.position === "K" || p.position === "DEF") {
-      value = Math.min(5, vorp * .15);
+      const floor = vorp > 0 && topSpecialists.has(p.id) ? 1.5 : 0;
+      value = Math.min(5, Math.max(floor, vorp * .15));
     } else {
       value = 100 * vorp / best;
     }

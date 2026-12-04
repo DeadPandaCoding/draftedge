@@ -20,6 +20,18 @@ const snapshot = new Map([
   ["jamarr-chase", [3.2, 133.71]], ["chase-brown", [14.2, 90.62]], ["parker-washington", [58.8, 111.04]],
 ]);
 const seed = buildSeedPlayers("ppr");
+for (const position of ["K", "DEF"]) {
+  const board = Array.from({ length: 15 }, (_, i) => ({
+    ...seed[0], id: position + (i + 1), position, projection: i === 0 ? 100 : 55 - i, adp: 300,
+  }));
+  const fallback = buildTradeValues(board, 12);
+  assert.equal(fallback.get(position + 1), 5);
+  assert.equal(fallback.get(position + 10), 1.5);
+  assert.equal(fallback.get(position + 11), 0.2);
+  assert.equal(fallback.get(position + 12), 0);
+  assert.equal(fallback.get(position + 15), 0);
+  assert.equal(buildTradeValues(board, 10).get(position + 10), 0);
+}
 const { fetchFantasyCalc, fantasyCalcBoard } = await import("../lib/fantasycalc.ts");
 const marketFixture = [
   { player: { name: "Jahmyr Gibbs", position: "RB", sleeperId: "g", age: 24.7 }, value: 10893 },
