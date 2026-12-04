@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { draftBoard, leagueSlots, premiumBoard, receptionBonus } from "@/lib/mock-draft";
 import { usePlayers } from "@/lib/players";
 import type { LeagueConfig, Player, Position } from "@/lib/types";
 import { POSITION_FILTERS } from "@/lib/types";
@@ -33,7 +34,8 @@ export default function CheatSheetPage() {
   const { activeLeague, syncNow, loading: syncLoading, error: syncError } = useSyncedLeagues();
 
   const scoring = activeLeague ? toScoringFormat(activeLeague.scoring_format) : league?.scoring ?? "ppr";
-  const { players, loading: playersLoading } = usePlayers(scoring);
+  const { players: basePlayers, loading: playersLoading } = usePlayers(scoring);
+  const players = useMemo(() => activeLeague ? draftBoard(premiumBoard(basePlayers, receptionBonus(activeLeague)), activeLeague.total_teams, leagueSlots(activeLeague)) : basePlayers, [basePlayers, activeLeague]);
   const providerLabel = activeLeague?.platform === "espn" ? "ESPN" : "Sleeper";
   const lastRefreshed = (() => {
     const raw = activeLeague?.last_synced_at;

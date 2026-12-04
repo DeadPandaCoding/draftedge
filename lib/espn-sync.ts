@@ -22,11 +22,13 @@ interface EspnLeagueResponse {
   id: number;
   seasonId?: number;
   scoringPeriodId?: number;
+  status?: { currentMatchupPeriod?: number };
+  schedule?: Array<{ matchupPeriodId: number; home?: { teamId: number }; away?: { teamId: number } }>;
   settings?: {
     name?: string;
     size?: number;
     draftSettings?: { keeperCount?: number };
-    scoringSettings?: { scoringItems?: Array<{ statId?: number; points?: number }> };
+    scoringSettings?: { scoringItems?: Array<{ statId?: number; points?: number; pointsOverrides?: Record<string, number> }> };
     rosterSettings?: { lineupSlotCounts?: Record<string, number> };
   };
   teams?: EspnTeam[];
@@ -124,6 +126,8 @@ export async function syncEspnLeague(input: {
   const playerMap = await getEspnPlayerMap();
   const settings = data.settings;
   const receptionPoints = Number(settings?.scoringSettings?.scoringItems?.find((item) => item.statId === 53)?.points ?? 0);
+  const tePoints = settings?.scoringSettings?.scoringItems?.find(item => item.statId === 53)?.pointsOverrides?.["4"];
+  const premium = Math.max(0, (tePoints ?? receptionPoints) - receptionPoints);
   const lineup = settings?.rosterSettings?.lineupSlotCounts ?? {};
   const rosterPositions = Object.entries(lineup).flatMap(([slot, count]) => {
     const position = ESPN_ROSTER_SLOTS[Number(slot)];
@@ -142,7 +146,11 @@ export async function syncEspnLeague(input: {
     const starters = entries.filter((entry) => entry.lineupSlotId !== 20 && entry.lineupSlotId !== 21)
       .map((entry) => mapPlayerId(entry.playerPoolEntry?.player?.id ?? entry.playerId, playerMap, entry.playerPoolEntry?.player)).filter((id): id is string => Boolean(id));
     const label = team.name || [team.location, team.nickname].filter(Boolean).join(" ") || `Team ${team.id}`;
-    return { owner_id: String(team.id), team_name: label, avatar: null, starters, players, is_user: String(team.id) === selectedTeamId };
+    const match = data.schedule?.find(m => m.matchupPeriodId === (data.status?.currentMatchupPeriod ?? data.scoringPeriodId)
+      && (m.home?.teamId === team.id || m.away?.teamId === team.id));
+    const rival = match?.home?.teamId === team.id ? match.away?.teamId : match?.home?.teamId;
+    return { owner_id: String(team.id), team_name: label, avatar: null, starters, players, is_user: String(team.id) === selectedTeamId,
+      matchup_week: data.scoringPeriodId, opponent_id: rival ? String(rival) : undefined };
   });
   const draftedPlayerIds = (data.draftDetail?.picks ?? []).map((pick) => mapPlayerId(pick.playerId, playerMap)).filter((id): id is string => Boolean(id));
   return {
@@ -159,8 +167,8 @@ export async function syncEspnLeague(input: {
       espn_requires_credentials: Boolean(input.swid),
       needs_user_refresh: false,
       scoring_format: scoringFromReceptionPoints(receptionPoints),
-      scoring_settings: settings?.scoringSettings ?? {},
-      te_premium: false,
+      scoring_settings: { ...settings?.scoringSettings, bonus_rec_te: premium },
+      te_premium: premium > 0,
       total_teams: Number(settings?.size) || data.teams.length || 12,
       roster_positions: rosterPositions,
       rosters,

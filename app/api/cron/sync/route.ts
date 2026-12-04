@@ -40,10 +40,10 @@ async function runSync(): Promise<Response> {
   }
 
   const results: SyncResult[] = [];
-  const leagueRun = refreshConnections(async (before, after) => {
+  const leagueRun = refreshConnections(async (before, after, active) => {
     let query = admin.from("user_leagues")
       .select("id,platform,platform_league_id,platform_user_id,sleeper_username,espn_requires_credentials,needs_user_refresh,last_synced_at")
-      .lt("last_synced_at", before).order("id").limit(30);
+      .eq("is_active", active).lt("last_synced_at", before).order("id").limit(30);
     if (after) query = query.gt("id", after);
     const { data, error } = await query;
     if (error) throw new ApiFailure(500, "league_scan");

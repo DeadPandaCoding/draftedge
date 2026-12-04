@@ -17,7 +17,7 @@ interface LeagueContextValue {
   loading: boolean;
   error: string | null;
   setActiveLeagueId: (id: string) => void;
-  connectSleeper: (username: string) => Promise<void>;
+  connectSleeper: (username: string, leagueId?: string) => Promise<void>;
   connectEspn: (input: { leagueId: string; espnS2?: string; swid?: string; teamId?: string }) => Promise<{ teams?: Array<{ teamId: string; label: string }>; needsTeamSelection?: boolean }>;
   syncNow: (leagueId?: string) => Promise<void>;
   disconnectLeague: (id: string) => Promise<void>;
@@ -37,11 +37,6 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const setActiveLeagueId = useCallback((id: string) => {
-    setActiveLeagueIdState(id);
-    try { localStorage.setItem(ACTIVE_LEAGUE_KEY, id); } catch { /* storage is optional */ }
-  }, []);
-
   const reload = useCallback(async () => {
     if (!mounted.current) return;
     if (!user || !supabaseEnabled) {
@@ -58,10 +53,7 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
       if (!mounted.current) return;
       const next = payload.leagues ?? [];
       setLeagues(next);
-      const storedId = (() => { try { return localStorage.getItem(ACTIVE_LEAGUE_KEY); } catch { return null; } })();
-      const selected = next.find((league) => league.id === storedId) ?? next[0] ?? null;
-      setActiveLeagueIdState(selected?.id ?? null);
-      if (selected?.id) { try { localStorage.setItem(ACTIVE_LEAGUE_KEY, selected.id); } catch { /* storage is optional */ } }
+      setActiveLeagueIdState(next.find(l => l.is_active)?.id ?? null);
     } finally {
       setLoading(false);
     }
@@ -72,6 +64,26 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
       reload().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Could not load leagues."));
     }, 0);
     return () => window.clearTimeout(timer);
+  }, [reload]);
+
+  const setActiveLeagueId = useCallback(async (id: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/leagues", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+      if (!res.ok) throw new Error("Could not switch active league.");
+      await reload();
+      try { localStorage.setItem(ACTIVE_LEAGUE_KEY, crypto.randomUUID()); } catch { /* optional */ }
+    } catch { setError("Could not switch active league."); }
+    finally { setLoading(false); }
+  }, [reload]);
+
+  useEffect(() => {
+    const changed = (e: StorageEvent) => {
+      if (e.key === ACTIVE_LEAGUE_KEY) void reload().catch(() => setError("Could not load leagues."));
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
   }, [reload]);
 
   const sync = useCallback(async (payload: { username?: string; leagueId?: string }) => {
@@ -95,7 +107,7 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
     }
   }, [reload]);
 
-  const connectSleeper = useCallback((username: string) => sync({ username }), [sync]);
+  const connectSleeper = useCallback((username: string, leagueId?: string) => sync({ username, leagueId }), [sync]);
   const connectEspn = useCallback(async (input: { leagueId: string; espnS2?: string; swid?: string; teamId?: string }) => {
     setLoading(true);
     setError(null);
@@ -167,7 +179,7 @@ export function LeagueContextProvider({ children }: { children: React.ReactNode 
     } finally { setLoading(false); }
   }, [leagues, reload]);
 
-  const activeLeague = leagues.find((league) => league.id === activeLeagueId) ?? leagues[0] ?? null;
+  const activeLeague = leagues.find(league => league.id === activeLeagueId && league.user_id === user?.id) ?? null;
   const needsCredentials = activeLeague?.platform === "espn" && activeLeague.espn_requires_credentials !== false
     && !espnCredentials[activeLeague.id ?? ""];
   const needsEspnRefresh = Boolean(needsCredentials && user?.id === activeLeague?.user_id
@@ -206,5 +218,6 @@ export function toScoringFormat(format?: string | null): ScoringFormat {
 
 export function resolveSleeperPlayerIds(players: Player[], sleeperIds: string[]): string[] {
   const bySleeperId = new Map(players.map((player) => [player.sleeperId ?? player.id, player.id]));
+  for (const player of players) if (player.espnId) bySleeperId.set("espn:" + player.espnId, player.id);
   return sleeperIds.map((id) => bySleeperId.get(id)).filter((id): id is string => Boolean(id));
 }

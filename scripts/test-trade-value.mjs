@@ -20,6 +20,29 @@ const snapshot = new Map([
   ["jamarr-chase", [3.2, 133.71]], ["chase-brown", [14.2, 90.62]], ["parker-washington", [58.8, 111.04]],
 ]);
 const seed = buildSeedPlayers("ppr");
+const { draftBoard, premiumBoard, receptionBonus, leagueSlots } = await import("../lib/mock-draft.ts");
+const { weeklyRival, matchupLean } = await import("../lib/start-sit.ts");
+const { numQbsForRoster } = await import("../lib/league.ts");
+const oneQb = { total_teams: 10, roster_positions: ["QB", "RB", "WR", "TE"], te_premium: false };
+const superflexLeague = { ...oneQb, total_teams: 12, roster_positions: [...oneQb.roster_positions, "SUPER_FLEX"],
+  te_premium: true, scoring_settings: { bonus_rec_te: 1 } };
+assert.equal(numQbsForRoster(leagueSlots(oneQb)), 1);
+assert.equal(numQbsForRoster(leagueSlots(superflexLeague)), 2);
+assert.deepEqual(leagueSlots(null), DEFAULT_ROSTER);
+assert.equal(premiumBoard(seed, receptionBonus(null)), seed);
+const boardFor = league => draftBoard(premiumBoard(seed, receptionBonus(league)), league.total_teams, leagueSlots(league));
+const standardDraft = boardFor(oneQb), premiumDraft = boardFor(superflexLeague);
+const lastStartingQb = standardDraft.filter(p => p.position === "QB")[oneQb.total_teams - 1];
+assert(premiumDraft.find(p => p.id === lastStartingQb.id).rank < lastStartingQb.rank);
+assert(premiumDraft.find(p => p.position === "TE").projection > standardDraft.find(p => p.position === "TE").projection);
+const headToHead = { rosters: [{ is_user: true, owner_id: "1", opponent_id: "2", matchup_week: 6, starters: ["a"] },
+  { owner_id: "2", starters: ["b"] }] };
+const options = [{ id: "a", weeklyAvg: 8, weekProjection: 11 }, { id: "b", weeklyAvg: 13, weekProjection: 25 }];
+assert.equal(weeklyRival(headToHead, 6, options, p => p.weekProjection).gap, -14);
+assert.equal(weeklyRival(headToHead, 7, options, p => p.weekProjection), null);
+assert.equal(weeklyRival(null, 6, options, p => p.weekProjection), null);
+assert.equal(matchupLean(...options, 11, 11.2, -14).player.id, "a");
+assert.equal(matchupLean(...options, 11, 11.2, 14).player.id, "b");
 for (const position of ["K", "DEF"]) {
   const board = Array.from({ length: 15 }, (_, i) => ({
     ...seed[0], id: position + (i + 1), position, projection: i === 0 ? 100 : 55 - i, adp: 300,
@@ -46,6 +69,12 @@ try {
     return Response.json(marketFixture);
   };
   entries = await fetchFantasyCalc({ numQbs: 1, numTeams: 10, ppr: 1 });
+  globalThis.fetch = async url => {
+    assert.deepEqual(Object.fromEntries(new URL(url).searchParams),
+      { isDynasty: "false", numQbs: "2", numTeams: "12", ppr: "0.5", tep: "true" });
+    return Response.json(marketFixture.slice(0, 1));
+  };
+  assert.equal((await fetchFantasyCalc({ numQbs: 2, numTeams: 12, ppr: .5, tep: true })).length, 1);
 } finally {
   globalThis.fetch = originalFetch;
 }

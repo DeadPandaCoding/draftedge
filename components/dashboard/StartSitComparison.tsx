@@ -95,7 +95,7 @@ export function StartSitVerdict({ band, winner, aScore, bScore, diff, contexts, 
           {band.label}
         </span>
         <ul className="mt-1 space-y-1 text-left text-xs text-zinc-300">
-          <li>• {useWeek ? (contexts.get(winner.id)?.weeklyPointsEstimated ? "Weekly-average estimate" : "Adjusted weekly projection") : "Season projection"}: {Math.abs(diff).toFixed(1)} point edge for {winner.name}.</li>
+          {band.label !== "Matchup lean" && <li>• {useWeek ? (contexts.get(winner.id)?.weeklyPointsEstimated ? "Weekly-average estimate" : "Adjusted weekly projection") : "Season projection"}: {Math.abs(diff).toFixed(1)} point edge for {winner.name}.</li>}
           <li>• Season PPG: {contexts.get(winner.id)?.ppg == null ? "unavailable" : `${contexts.get(winner.id)!.ppg!.toFixed(1)} points`}.</li>
           <li>• Opponent positional rank is unavailable until a schedule matchup source is connected.</li>
           {(contexts.get(winner.id)?.reasonTags ?? []).map((tag) => <li key={tag}>• {tag}</li>)}

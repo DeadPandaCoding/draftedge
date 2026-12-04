@@ -14,6 +14,7 @@ import {
   numQbsForRoster,
   rosterFromPositions,
 } from "@/lib/league";
+import { premiumBoard, receptionBonus } from "@/lib/mock-draft";
 import { usePlayers } from "@/lib/players";
 import { normalizeName, playerSlug } from "@/lib/seed-data";
 import { resolveSleeperPlayerIds, toScoringFormat, useSyncedLeagues } from "@/lib/league-context";
@@ -46,6 +47,8 @@ function subscribePreference(notify: () => void) {
   };
 }
 
+const EMPTY_MARKET: FantasyCalcEntry[] = [];
+
 export default function TradePage() {
   const router = useRouter();
   const { user, loading } = useAuth();
@@ -73,7 +76,8 @@ export default function TradePage() {
 
   const scoring = activeLeague ? toScoringFormat(activeLeague.scoring_format) : league?.scoring ?? "ppr";
   const teamCount = activeLeague?.total_teams ?? league?.teamCount ?? 12;
-  const { players, currentWeek, loading: playersLoading } = usePlayers(scoring);
+  const { players: basePlayers, currentWeek, loading: playersLoading } = usePlayers(scoring);
+  const players = useMemo(() => premiumBoard(basePlayers, receptionBonus(activeLeague)), [basePlayers, activeLeague]);
 
   // QB pricing must follow the active league: SUPERFLEX and 2QB leagues need
   // 2QB FantasyCalc values, and the cache key has to include that choice.
@@ -90,7 +94,9 @@ export default function TradePage() {
   const [sideB, setSideB] = useState<string[]>([]);
   const [unresolvedIds, setUnresolvedIds] = useState<string[]>([]);
   const [selectedPartnerId, setSelectedPartnerId] = useState("");
-  const [fcEntries, setFcEntries] = useState<FantasyCalcEntry[]>([]);
+  const marketKey = [numQbs, teamCount, scoring, Boolean(activeLeague?.te_premium)].join("/");
+  const [market, setMarket] = useState<{ key: string; entries: FantasyCalcEntry[] } | null>(null);
+  const fcEntries = market?.key === marketKey ? market.entries : EMPTY_MARKET;
   const initialized = useRef(false);
 
   useEffect(() => {
@@ -166,13 +172,14 @@ export default function TradePage() {
     let cancelled = false;
     fetchFantasyCalc({
       numQbs,
+      tep: activeLeague?.te_premium,
       numTeams: teamCount,
       ppr: scoring === "ppr" ? 1 : scoring === "half_ppr" ? 0.5 : 0,
     })
-      .then((d) => { if (!cancelled) setFcEntries(d); })
-      .catch(() => { if (!cancelled) setFcEntries([]); });
+      .then((d) => { if (!cancelled) setMarket({ key: marketKey, entries: d }); })
+      .catch(() => { if (!cancelled) setMarket(null); });
     return () => { cancelled = true; };
-  }, [teamCount, scoring, numQbs]);
+  }, [marketKey, teamCount, scoring, numQbs, activeLeague?.te_premium]);
 
   const { fcValueMap } = useMemo(() => fantasyCalcBoard(players, fcEntries), [players, fcEntries]);
 

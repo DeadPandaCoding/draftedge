@@ -4,13 +4,13 @@ import { MockDraftBoard } from "@/components/draft/MockDraftBoard";
 import { AvailablePlayerRow } from "@/components/draft/AvailablePlayerRow";
 import { indexPlayersById } from "@/lib/player-display";
 import { SCORING_FORMATS } from "@/lib/types";
+import { draftBoard, leagueSlots, premiumBoard, receptionBonus } from "@/lib/mock-draft";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { usePlayers } from "@/lib/players";
 import type { DraftType, Player, Position, RosterTemplate, ScoringFormat } from "@/lib/types";
 import {
-  DEFAULT_ROSTER,
   SCORING_LABELS,
   hasRosterSlots,
   rosterFromPositions,
@@ -296,21 +296,25 @@ function gradeDraft(
 
 /* ---------------- Component ---------------- */
 export default function MockDraftPage() {
+  const { activeLeague } = useSyncedLeagues();
+  return <MockDraftRoom key={activeLeague?.id ?? "manual"} />;
+}
+
+function MockDraftRoom() {
   const router = useRouter();
   const { user, loading } = useAuth();
   const { activeLeague } = useSyncedLeagues();
 
   // Pre-draft settings
-  const [teams, setTeams] = useState(12);
-  const [mySlot, setMySlot] = useState(4);
-  const [scoring, setScoring] = useState<ScoringFormat>("ppr");
+  const [teams, setTeams] = useState(activeLeague?.total_teams ?? 12);
+  const [mySlot, setMySlot] = useState(Math.min(4, activeLeague?.total_teams ?? 12));
+  const [scoring, setScoring] = useState<ScoringFormat>(toScoringFormat(activeLeague?.scoring_format));
   const [strategy, setStrategy] = useState<Strategy>("balanced");
   const [pickTimer, setPickTimer] = useState(90);
   const [draftType, setDraftType] = useState<DraftType>("snake");
-  const [tePremium, setTePremium] = useState(false);
-  const [roster, setRoster] = useState<RosterTemplate>({ ...DEFAULT_ROSTER });
-  const [appliedLeagueId, setAppliedLeagueId] = useState<string | null>(null);
-  const [irSlots, setIrSlots] = useState(0);
+  const [tePremium, setTePremium] = useState(activeLeague?.te_premium ?? false);
+  const [roster, setRoster] = useState<RosterTemplate>(() => leagueSlots(activeLeague));
+  const [irSlots, setIrSlots] = useState(activeLeague?.roster_positions.filter(p => p === "IR").length ?? 0);
   const [hideOutIr, setHideOutIr] = useState(false);
 
   // Draft state
@@ -336,14 +340,10 @@ export default function MockDraftPage() {
   const teamCountOptions = activeLeague
     ? Array.from(new Set([...TEAM_COUNTS, activeLeague.total_teams])).sort((a, b) => a - b)
     : TEAM_COUNTS;
-  const draftPlayers = useMemo(() => players.map((player) => ({
-    ...player,
-    projection: player.projection + (tePremium && player.position === "TE" && player.usage?.games
-      ? (player.usage.receptions / player.usage.games) * 17 * 0.5
-      : 0),
-  })), [players, tePremium]);
-  const playersById = useMemo(() => indexPlayersById(players), [players]);
-  const tradeValues = useMemo(() => buildTradeValues(draftPlayers, teams), [draftPlayers, teams]);
+  const draftPlayers = useMemo(() => draftBoard(premiumBoard(players, tePremium ? receptionBonus(activeLeague) || .5 : 0), teams, roster),
+    [players, tePremium, activeLeague, teams, roster]);
+  const playersById = useMemo(() => indexPlayersById(draftPlayers), [draftPlayers]);
+  const tradeValues = useMemo(() => buildTradeValues(draftPlayers, teams, undefined, roster), [draftPlayers, teams, roster]);
 
   const totalRounds = rosterSize(roster);
   const totalPicks = teams * totalRounds;
@@ -545,7 +545,6 @@ export default function MockDraftPage() {
     setScoring(toScoringFormat(activeLeague.scoring_format));
     setTePremium(activeLeague.te_premium);
     if (hasRosterSlots(counts)) setRoster(counts);
-    setAppliedLeagueId(activeLeague.id ?? activeLeague.platform_league_id);
   };
 
   /* ── Derived data ── */
@@ -695,8 +694,8 @@ export default function MockDraftPage() {
           <div className="space-y-5">
 
             {activeLeague && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#0D1412] px-3 py-2.5">
-              <div><p className="text-xs font-semibold text-zinc-200">{activeLeague.league_name}</p><p className="mt-0.5 text-[10px] text-zinc-500">{activeLeague.platform.toUpperCase()} settings available for this mock.</p></div>
-              <button type="button" onClick={applySyncedSettings} className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400">{appliedLeagueId === (activeLeague.id ?? activeLeague.platform_league_id) ? "League Settings Applied ✓" : "Use League Settings"}</button>
+              <div><p className="text-xs font-semibold text-zinc-200">{activeLeague.league_name}</p><p className="mt-0.5 text-[10px] text-zinc-500">{activeLeague.platform.toUpperCase()} settings are the defaults for this mock.</p></div>
+              <button type="button" onClick={applySyncedSettings} className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400">Restore league settings</button>
             </div>}
 
             {/* Scoring */}
@@ -712,7 +711,7 @@ export default function MockDraftPage() {
               </div>
               <label className="mt-3 inline-flex items-center gap-2 text-xs text-zinc-300">
                 <input type="checkbox" checked={tePremium} onChange={(e) => setTePremium(e.target.checked)} className="accent-emerald-500" />
-                TE Premium (+0.5 PPR; historical usage estimate)
+                TE Premium (+{receptionBonus(activeLeague) || .5} per TE catch)
               </label>
             </div>
 

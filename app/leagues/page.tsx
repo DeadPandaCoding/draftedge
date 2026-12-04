@@ -80,7 +80,7 @@ export default function LeaguesPage() {
         <section className="mt-8" aria-labelledby="saved-leagues-heading">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 id="saved-leagues-heading" className="text-sm font-semibold text-zinc-200">Saved leagues</h2>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">{leagues.length} connected</span>
+            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">{leagues.length} / 3 League Slots Used (Sleeper + ESPN)</span>
           </div>
           {leagues.length ? (
             <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#0D1412]">

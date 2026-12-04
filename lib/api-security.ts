@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "./supabase/admin";
 import { getSupabaseServer } from "./supabase/server";
 
 const messages: Record<number, string> = {
+  409: "You can connect up to three leagues across Sleeper and ESPN. Disconnect a league or enter a specific Sleeper league ID.",
   400: "Invalid request.", 401: "Sign in required.", 403: "Request denied.",
   413: "Request is too large.", 415: "JSON is required.", 429: "Sync limit reached. Try again later.",
   500: "The request could not be completed.", 502: "The provider could not complete the sync.",

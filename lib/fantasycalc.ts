@@ -35,6 +35,7 @@ export interface FantasyCalcEntry {
 }
 
 export interface FantasyCalcSettings {
+  tep?: boolean;
   numQbs: number;
   numTeams: number;
   ppr: number; // 0 | 0.5 | 1
@@ -61,7 +62,7 @@ const CACHE_TTL = 5 * 60 * 1000;
 const cache = new Map<string, { data: FantasyCalcEntry[]; ts: number }>();
 
 function cacheKey(s: FantasyCalcSettings): string {
-  return `red-${s.numQbs}qb-${s.numTeams}t-${s.ppr}`;
+  return `red-${s.numQbs}qb-${s.numTeams}t-${s.ppr}-${Boolean(s.tep)}`;
 }
 
 // ── Fetch ───────────────────────────────────────────────────────────────
@@ -81,6 +82,7 @@ export async function fetchFantasyCalc(
     ppr: String(settings.ppr),
   });
 
+  if (settings.tep) params.set("tep", "true");
   const res = await fetch(
     `https://api.fantasycalc.com/values/current?${params}`,
   );

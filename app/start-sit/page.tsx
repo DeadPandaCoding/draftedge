@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { fetchDraftState, fetchLeague } from "@/lib/data";
 import { buildRoster } from "@/lib/draft";
 import { SCORING_LABELS } from "@/lib/league";
+import { leagueSlots, premiumBoard, receptionBonus } from "@/lib/mock-draft";
 import { usePlayers } from "@/lib/players";
 import type { DraftState, LeagueConfig, Player } from "@/lib/types";
 import { buildTradeValues } from "@/lib/trade-value";
@@ -18,6 +19,7 @@ import { PosBadge, Skeleton } from "@/components/ui";
 import { StartSitPlayerCard, StartSitVerdict } from "@/components/dashboard/StartSitComparison";
 import { ToolLoadingState } from "@/components/dashboard/ToolLoadingState";
 import { playerSlug } from "@/lib/seed-data";
+import { weeklyRival, matchupLean } from "@/lib/start-sit";
 
 export default function StartSitPage() {
   const router = useRouter();
@@ -27,7 +29,8 @@ export default function StartSitPage() {
   const [draftState, setDraftState] = useState<DraftState | null>(null);
 
   const scoring = activeLeague ? toScoringFormat(activeLeague.scoring_format) : league?.scoring ?? "ppr";
-  const { players, loading: playersLoading, currentWeek } = usePlayers(scoring);
+  const { players: basePlayers, loading: playersLoading, currentWeek } = usePlayers(scoring);
+  const players = useMemo(() => premiumBoard(basePlayers, receptionBonus(activeLeague)), [basePlayers, activeLeague]);
 
   const [sideA, setSideA] = useState<string | null>(null);
   const [sideB, setSideB] = useState<string | null>(null);
@@ -83,8 +86,9 @@ export default function StartSitPage() {
 
   const playersById = useMemo(() => indexPlayersById(players), [players]);
   const contexts = useMemo(() => buildMatchupContext(players, currentWeek), [players, currentWeek]);
-  const values = useMemo(() => buildTradeValues(players, league?.teamCount ?? 12, undefined, undefined, contexts),
-    [players, league, contexts]);
+  const slots = useMemo(() => activeLeague ? leagueSlots(activeLeague) : league?.roster, [activeLeague, league]);
+  const values = useMemo(() => buildTradeValues(players, activeLeague?.total_teams ?? league?.teamCount ?? 12, undefined, slots, contexts),
+    [players, activeLeague, league, slots, contexts]);
 
   const a = sideA ? playersById.get(sideA) : undefined;
   const b = sideB ? playersById.get(sideB) : undefined;
@@ -135,8 +139,10 @@ export default function StartSitPage() {
 
   // Legal starters are chosen by highest weekly projection, not draft order.
   const roster = useMemo(
-    () => (league ? buildRoster(myPicks, playersById, league.roster, rosterPreference) : []),
-    [league, myPicks, playersById, rosterPreference]
+    () => slots ? buildRoster(activeLeague ? syncedPlayers.map(({player}, i) => ({
+      playerId: player.id, owner: "me", pickNumber: i + 1, round: 1, timestamp: 0,
+    })) : myPicks, playersById, slots, rosterPreference) : [],
+    [activeLeague, syncedPlayers, slots, myPicks, playersById, rosterPreference]
   );
 
   const aScore = a ? (useWeek ? weeklyScore(a) : contexts.get(a.id)?.adjustedRosPoints ?? a.projection) : null;
@@ -158,7 +164,10 @@ export default function StartSitPage() {
   const aUnavailable = Boolean(aIssue);
   const bUnavailable = Boolean(bIssue);
   const bothUnavailable = Boolean(useWeek && a && b && aUnavailable && bUnavailable);
-  const winner = a && b
+  const matchup = useMemo(() => weeklyRival(activeLeague, currentWeek, players, weeklyScore), [activeLeague, currentWeek, players, weeklyScore]);
+  const lean = useWeek && a && b && !aUnavailable && !bUnavailable && aScore != null && bScore != null
+    ? matchupLean(a, b, aScore, bScore, matchup?.gap ?? null) : null;
+  const winner = lean?.player ?? (a && b
     ? bothUnavailable
       ? null
       : aUnavailable !== bUnavailable
@@ -172,12 +181,12 @@ export default function StartSitPage() {
               : aScore === bScore
                 ? null
                 : aScore > bScore ? a : b
-    : null;
+    : null);
   const tied = Boolean(
-    a && b && !bothUnavailable && !aUnavailable && !bUnavailable &&
+    a && b && !lean && !bothUnavailable && !aUnavailable && !bUnavailable &&
     aScore != null && bScore != null && aScore === bScore
   );
-  const band = winner ? startSitConfidence(diff) : null;
+  const band = winner ? { ...startSitConfidence(diff), ...(lean ? { label: "Matchup lean", detail: lean.reason } : {}) } : null;
 
   const cardProps = { contexts, winner, useWeek, isOnBye, weeklyScore, values };
 
@@ -202,6 +211,10 @@ export default function StartSitPage() {
       </div>
 
       {activeLeague && syncedRoster && <section className="mb-5 rounded-xl border border-white/[0.08] bg-[#0D1412] p-3">
+        {matchup && <div className="mb-3 text-sm text-zinc-300">Week {currentWeek} vs. {matchup.rival.team_name}
+          <p>Your starters {matchup.home?.toFixed(1) ?? "—"} · Rival starters {matchup.away?.toFixed(1) ?? "—"} projected points</p>
+          <details><summary>Rival roster</summary>{resolveSleeperPlayerIds(players, matchup.rival.players).map(id => playersById.get(id)?.name).filter(Boolean).join(", ")}</details>
+        </div>}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><p className="text-xs font-semibold text-zinc-200">Load My Roster</p><p className="mt-0.5 text-[10px] text-zinc-500">{activeLeague.league_name} · click players to fill the comparison.</p></div>
           <span className="font-mono text-[10px] text-zinc-500">{syncedPlayers.filter((entry) => entry.isStarter).length} starters · {syncedPlayers.filter((entry) => !entry.isStarter).length} bench</span>
@@ -291,7 +304,7 @@ export default function StartSitPage() {
           <div className="glass-strong mt-6 rounded-2xl p-6">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-400">Your Lineup</h2>
-              {league && <span className="truncate text-xs text-zinc-500">{league.name}</span>}
+              <span className="truncate text-xs text-zinc-500">{activeLeague?.league_name ?? league?.name}</span>
             </div>
             <p className="mt-1 text-xs text-zinc-500">
               Your drafted players assigned to starting slots by projection.

@@ -53,7 +53,7 @@ export function LeagueSyncPanel({ connections, supabaseEnabled, compactWhenConne
     setLocalError(null);
     try {
       if (platform === "sleeper") {
-        await connectSleeper(username);
+        await connectSleeper(username, leagueId.trim() || undefined);
         setUsername("");
         setShowConnectForm(false);
         return;
@@ -89,7 +89,7 @@ export function LeagueSyncPanel({ connections, supabaseEnabled, compactWhenConne
           <p className="text-xs text-zinc-400">{activeLeague.league_name} · {activeLeague.total_teams} teams · synced {relativeTime(activeLeague.last_synced_at)}</p>
           <div className="flex items-center gap-2">
             <button type="button" disabled={loading} onClick={() => void syncNow(activeLeague.platform_league_id).catch(() => {})} className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-white/[0.04] hover:text-white disabled:opacity-50">{loading ? "Syncing…" : "Sync Now"}</button>
-            <button data-connect-another type="button" onClick={() => setShowConnectForm(true)} className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/15">+ Connect Another League</button>
+            <button disabled={leagues.length >= 3} title={leagues.length >= 3 ? "Disconnect a league to free a slot" : undefined} data-connect-another type="button" onClick={() => setShowConnectForm(true)} className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/15">+ Connect Another League</button>
           </div>
         </div>
       ) : activeLeague && !showConnectForm ? (
@@ -112,7 +112,7 @@ export function LeagueSyncPanel({ connections, supabaseEnabled, compactWhenConne
             <button type="button" disabled={loading} onClick={() => activeLeague.id && void disconnectLeague(activeLeague.id).catch(() => {})} className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs font-medium text-zinc-400 hover:text-white disabled:opacity-50">
               Disconnect
             </button>
-            <button data-connect-another type="button" onClick={() => setShowConnectForm(true)} className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-white/[0.04] hover:text-white">
+            <button disabled={leagues.length >= 3} title={leagues.length >= 3 ? "Disconnect a league to free a slot" : undefined} data-connect-another type="button" onClick={() => setShowConnectForm(true)} className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-white/[0.04] hover:text-white">
               Connect another league
             </button>
           </div>
@@ -126,6 +126,7 @@ export function LeagueSyncPanel({ connections, supabaseEnabled, compactWhenConne
           <form onSubmit={connect} className="mt-3 space-y-3">
             {platform === "sleeper" ? (
               <div className="flex flex-col gap-2 sm:flex-row">
+                <input aria-label="Specific Sleeper league ID (optional)" placeholder="League ID (optional)" value={enteredLeagueId} onChange={event => setLeagueId(event.target.value)} className="min-w-0 flex-1 rounded-lg bg-[#080E0C] px-3 text-sm" />
                 <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" placeholder="Enter Sleeper username…" aria-label="Sleeper username" className="min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#080E0C] px-3 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-emerald-500/50 focus:outline-none" />
                 <button type="submit" disabled={loading || !supabaseEnabled || !username.trim()} className={`rounded-lg border px-4 py-2.5 text-sm font-semibold transition ${loading || !supabaseEnabled || !username.trim() ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300/60" : "border-emerald-500 bg-emerald-500 text-zinc-950 hover:bg-emerald-400"} disabled:cursor-not-allowed`}>{loading ? "Connecting…" : "Connect Sleeper"}</button>
               </div>

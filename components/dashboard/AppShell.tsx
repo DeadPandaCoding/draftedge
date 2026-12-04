@@ -19,14 +19,20 @@ export default function AppShell({
   draftRoom?: boolean;
 }) {
   const { signOut } = useAuth();
-  const { needsEspnRefresh } = useSyncedLeagues();
+  const { needsEspnRefresh, leagues, activeLeague, setActiveLeagueId, loading } = useSyncedLeagues();
 
   return (
     <div className={`relative flex min-h-screen flex-col text-zinc-200 ${draftRoom ? "lg:h-dvh lg:min-h-0" : ""}`}>
       {/* ── Nav ──────────────────────────────────────────────── */}
       <SiteHeader
         variant="app"
-        actions={
+        actions={<>
+          {activeLeague && <label className="flex items-center gap-2 text-xs text-zinc-400">Active league
+            <select aria-label="Active league" disabled={loading} value={activeLeague.id} onChange={e => setActiveLeagueId(e.target.value)}
+              className="max-w-32 truncate rounded bg-zinc-900 px-2 py-1 text-zinc-100">
+              {leagues.map(l => <option key={l.id} value={l.id}>{l.league_name}</option>)}
+            </select>
+          </label>}
           <button
             type="button"
             onClick={() => {
@@ -38,7 +44,7 @@ export default function AppShell({
             <LogoutIcon size={14} />
             Log Out
           </button>
-        }
+        </>}
       />
 
       {/* ── Main ─────────────────────────────────────────────── */}

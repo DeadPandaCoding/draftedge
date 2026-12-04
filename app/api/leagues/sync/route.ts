@@ -1,6 +1,7 @@
 import { api, ApiFailure, authenticated, privateJson, readBody, syncQuota } from "@/lib/api-security";
 import { syncSleeperLeagues } from "@/lib/sleeper-sync";
 import { sleeperLeagueId, sleeperUsername } from "@/lib/sync-input";
+import { checkLeagueCapacity } from "@/lib/league-cap";
 
 export function POST(request: Request) {
   return api("sleeper_sync", async () => {
@@ -17,8 +18,10 @@ export function POST(request: Request) {
     }
     if (!username || !sleeperUsername.test(username)) throw new ApiFailure(400, "missing_account");
     const leagues = await syncSleeperLeagues(username, body.leagueId).catch(() => { throw new ApiFailure(502, "sleeper_fetch"); });
+    await checkLeagueCapacity(db, user.id, "sleeper", leagues.map(l => l.platform_league_id));
     const { data, error } = await db.from("user_leagues").upsert(leagues.map(l => ({ ...l, user_id: user.id })),
       { onConflict: "user_id,platform,platform_league_id" }).select("*");
+    if (error?.code === "P0003") throw new ApiFailure(409, "league_cap");
     if (error) throw new ApiFailure(500, "league_write");
     return privateJson({ leagues: data ?? [] });
   });

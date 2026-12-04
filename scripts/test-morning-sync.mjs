@@ -29,20 +29,24 @@ const requests = [];
 globalThis.fetch = async (input, options) => {
   const url = new URL(input);
   requests.push(url.href);
+  if (url.pathname.endsWith("/state/nfl")) return Response.json({ week: 6, season: "2027", season_type: "regular" });
   assert.equal(options.cache, "no-store");
   assert(!new Headers(options.headers).has("cookie"));
   if (url.pathname.endsWith("/user/test")) return Response.json({ user_id: "7" });
-  if (url.pathname.includes("/leagues/nfl/")) return Response.json([{ league_id: "100", settings: { type: 0 },
+  if (url.pathname.includes("/leagues/nfl/")) return Response.json([{ league_id: "100", season: "2027", settings: { type: 0 },
     roster_positions: ["WR"], scoring_settings: { rec: 1 }, total_rosters: 1 }]);
   if (url.pathname.endsWith("/users")) return Response.json([{ user_id: "7", display_name: "Test" }]);
-  if (url.pathname.endsWith("/rosters")) return Response.json([{ owner_id: "7", starters: ["11"], players: ["11"] }]);
+  if (url.pathname.endsWith("/rosters")) return Response.json([{ roster_id: 1, owner_id: "7", starters: ["11"], players: ["11"] },
+    { roster_id: 2, owner_id: "8", starters: ["12"], players: ["12"] }]);
+  if (url.pathname.endsWith("/matchups/6")) return Response.json([{ roster_id: 1, matchup_id: 3, starters: ["11"] },
+    { roster_id: 2, matchup_id: 3, starters: ["12"] }]);
   if (url.pathname.endsWith("/drafts")) return Response.json([]);
   if (url.pathname.endsWith("/ffl")) return Response.json({ currentSeasonId: 2027, currentSeason: { currentScoringPeriod: { id: 6 } } });
   if (url.pathname.endsWith("/leagues/400")) return new Response(null, { status: 500 });
   if (url.pathname.endsWith("/seasons/2027/segments/0/leagues/200")) {
     assert.equal(url.searchParams.get("scoringPeriodId"), "6");
     for (const view of ["mTeam", "mRoster", "mSettings", "mMatchup"]) assert(url.searchParams.getAll("view").includes(view));
-    return Response.json({ id: 200, seasonId: 2027, scoringPeriodId: 6,
+    return Response.json({ id: 200, seasonId: 2027, scoringPeriodId: 6, schedule: [{ matchupPeriodId: 6, home: {teamId: 1}, away: {teamId: 2} }],
       settings: { scoringSettings: { scoringItems: [{ statId: 53, points: 1 }] }, rosterSettings: { lineupSlotCounts: { 4: 1 } } },
       teams: [{ id: 1, roster: { entries: [{ playerId: 23, lineupSlotId: 4 }] } }] });
   }
@@ -51,8 +55,8 @@ globalThis.fetch = async (input, options) => {
 };
 try {
   const saves = new Map();
-  const metrics = await refreshConnections(async (cutoff, cursor) =>
-    rows.filter(r => r.last_synced_at < cutoff && (!cursor || r.id > cursor)).slice(0, 3),
+  const metrics = await refreshConnections(async (cutoff, cursor, active) =>
+    rows.filter(r => active === (r.id === "2") && r.last_synced_at < cutoff && (!cursor || r.id > cursor)).slice(0, 3),
   async (r, changes) => { saves.set(r.id, changes); return true; });
   assert.equal(metrics.refreshed, 2);
   assert.equal(metrics.failed, 1);
@@ -66,6 +70,8 @@ try {
     assert(league.last_synced_at > old);
   }
   assert.equal(saves.get("2").scoring_period_id, 6);
+  assert.equal(saves.get("2").rosters[0].opponent_id, "2");
+  assert.equal(saves.get("1").rosters[0].opponent_id, "8");
   assert.deepEqual(saves.get("3"), { needs_user_refresh: true });
   assert.deepEqual(saves.get("5"), { needs_user_refresh: true });
   assert(!requests.some(url => /leagues\/(300|500)/.test(url)));

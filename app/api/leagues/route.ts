@@ -1,4 +1,31 @@
-import { api, ApiFailure, authenticated, checkQuery, privateJson } from "@/lib/api-security";
+import { api, ApiFailure, authenticated, checkQuery, privateJson, readBody, syncQuota } from "@/lib/api-security";
+import { syncSleeperLeagues } from "@/lib/sleeper-sync";
+import { syncEspnLeague } from "@/lib/espn-sync";
+import { HOUR } from "@/lib/morning-sync";
+
+export function PATCH(request: Request) {
+  return api("league_activate", async () => {
+    const { db, user } = await authenticated();
+    const { id } = await readBody(request, { id: /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i }, 128);
+    if (!id) throw new ApiFailure(400, "missing_id");
+    const { error } = await db.rpc("set_active_league", { target: id });
+    if (error) throw new ApiFailure(error.code === "P0002" ? 400 : 500, "league_activate");
+    const { data: row, error: lookupError } = await db.from("user_leagues").select("*").eq("user_id", user.id).eq("id", id).single();
+    if (lookupError) throw new ApiFailure(500, "league_lookup");
+    if (Date.parse(row.last_synced_at) < Date.now() - 12 * HOUR && (row.platform === "sleeper" || row.espn_requires_credentials === false)) {
+      try {
+        await syncQuota(request, user.id, "league");
+        const snapshot = row.platform === "sleeper"
+          ? (await syncSleeperLeagues(row.sleeper_username, row.platform_league_id))[0]
+          : (await syncEspnLeague({ leagueId: row.platform_league_id, teamId: row.platform_user_id })).league;
+        const { error: writeError } = await db.from("user_leagues").update(snapshot)
+          .eq("user_id", user.id).eq("id", id).eq("last_synced_at", row.last_synced_at);
+        if (writeError) throw new Error("league_write");
+      } catch { return privateJson({ active: id, refreshPending: true }); }
+    }
+    return privateJson({ active: id });
+  });
+}
 
 export function GET(request: Request) {
   return api("league_list", async () => {

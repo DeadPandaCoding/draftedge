@@ -1,10 +1,12 @@
 import { sleeperLeagueId, sleeperUsername } from "./sync-input";
-import { SLEEPER_BASE } from "./live-data";
+import { SLEEPER_BASE, fetchSleeperState } from "./live-data";
 import { scoringFromReceptionPoints } from "./league";
 
 type SleeperScoringFormat = "PPR" | "Half-PPR" | "Standard";
 
 export interface SyncedSleeperRoster {
+  matchup_week?: number;
+  opponent_id?: string;
   owner_id: string | null;
   team_name: string;
   avatar: string | null;
@@ -14,6 +16,7 @@ export interface SyncedSleeperRoster {
 }
 
 export interface SyncedSleeperLeague {
+  is_active?: boolean;
   id?: string;
   user_id?: string;
   platform: "sleeper" | "espn";
@@ -46,7 +49,8 @@ interface SleeperLeague {
   roster_positions?: string[];
   scoring_settings?: Record<string, number> | null;
 }
-interface SleeperRoster { owner_id?: string | null; starters?: string[] | null; players?: string[] | null; }
+interface SleeperRoster { roster_id?: number; owner_id?: string | null; starters?: string[] | null; players?: string[] | null; }
+interface WeeklyTeam { roster_id: number; matchup_id: number | null; starters?: string[] }
 interface SleeperDraft { draft_id: string; created?: number; status?: string; }
 
 
@@ -74,15 +78,22 @@ async function mapLeague(
   ]);
 
   const userById = new Map(users.map((user) => [user.user_id, user]));
+  const state = await fetchSleeperState().catch(() => null);
+  const week = state?.season_type === "regular" && state.season === league.season ? state.week : undefined;
+  const matchups = week ? await sleeperGet<WeeklyTeam[]>(`/league/${encodeURIComponent(league.league_id)}/matchups/${week}`).catch(() => []) : [];
   const mappedRosters: SyncedSleeperRoster[] = rosters.map((roster) => {
     const owner = roster.owner_id ? userById.get(roster.owner_id) : undefined;
     const meta = (owner?.metadata ?? {}) as Record<string, unknown>;
     const isUser = roster.owner_id === sleeperUser.user_id;
+    const match = matchups.find(m => m.roster_id === roster.roster_id);
+    const rival = match?.matchup_id != null ? matchups.find(m => m.matchup_id === match.matchup_id && m !== match) : undefined;
     return {
       owner_id: roster.owner_id ?? null,
       team_name: String(meta.team_name ?? owner?.display_name ?? owner?.username ?? "Team"),
       avatar: meta.avatar ? String(meta.avatar) : null,
-      starters: roster.starters ?? [],
+      starters: match?.starters ?? roster.starters ?? [],
+      matchup_week: week,
+      opponent_id: rival ? rosters.find(r => r.roster_id === rival.roster_id)?.owner_id ?? undefined : undefined,
       players: roster.players ?? [],
       is_user: isUser,
     };
